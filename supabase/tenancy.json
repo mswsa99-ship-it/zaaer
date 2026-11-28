@@ -263,6 +263,9 @@
     "rate_calendar": {
       "scope": "branch"
     },
+    "rate_restrictions": {
+      "scope": "branch"
+    },
     "registration_sessions": {
       "scope": "branch",
       "via": "reservations"

@@ -55,6 +55,8 @@ const ERROR_AR: Record<string, string> = {
   GUEST_IN_HOUSE: "في الوحدة نزيل مقيم؛ رمزها لا يُعرض ولا يُغيَّر من حساب خدمة الغرف.",
   NO_KEYBOX_CODE: "لا يوجد رمز مسجّل لهذه الوحدة بعد.",
   CODE_NEEDS_CHANGE: "الرمز الحالي يجب تغييره أولًا؛ التجربة تكون للرمز الجديد.",
+  // 0158 (tranche 1): overriding a stay restriction is the owner's or a manager's, with a recorded reason (user decision 2026-11-28)
+  "FORBIDDEN: restriction_override": "تجاوز قيود الحجز للمالك أو المدير فقط، وبسبب يُسجَّل في السجل.",
   GUEST_LIMIT_REACHED: "اكتمل عدد النزلاء المسجلين لهذا الحجز.",
   DUPLICATE_GUEST: "هذه الوثيقة مسجلة مسبقًا في نفس الحجز.",
   GUEST_ALREADY_VERIFIED: "تم اعتماد هذا النزيل ولا يمكن تعديل بياناته.",
@@ -179,7 +181,13 @@ export const VALIDATION_AR: Record<string, string> = {
   discount_limit: "نسبة خصم المشرف بين 0 و100%.",
   below_minimum: "السعر أقل من الحد الأدنى لليلة في هذا النوع.",
   calendar_below_minimum: "في التقويم أسعار قادمة أقل من هذا الحد الأدنى؛ عدّلها أولًا.",
-  past_night: "لا يُعدَّل سعر ليلة مضت.",
+  past_night: "لا تُعدَّل ليلة مضت.",
+  // 0158 (tranche 1): stay restrictions — the server names the rule; the exact night is in the inline wizard message
+  restriction_min_stay: "هذا الوصول يخالف الحد الأدنى لمدة الإقامة المحدد ليلة الوصول؛ زد عدد الليالي أو غيّر تاريخ الوصول.",
+  restriction_closed_arrival: "الوصول في هذا التاريخ مغلق لهذا النوع؛ اختر تاريخ وصول آخر.",
+  restriction_stop_sell: "إحدى ليالي هذه الفترة عليها إيقاف بيع لهذا النوع؛ غيّر التواريخ.",
+  restriction: "حدّد قيدًا واحدًا على الأقل لتطبيقه (أقل إقامة، إغلاق وصول أو إيقاف بيع).",
+  min_stay: "الحد الأدنى لمدة الإقامة ليلتان فأكثر.",
   too_many_cells: "التعديل يشمل خانات كثيرة؛ قسّمه على فترات أقصر.",
   cells: "لا توجد خانات مطابقة لهذا التعديل.",
   price: "حدد سعرًا، أو اختر الإرجاع للسعر الأساسي.",
@@ -934,7 +942,15 @@ export interface Quote {
   rent_gross?: number; computed_rent?: number; min_nightly?: number | null;
   /** how much discount the caller may give on this stay (decision 9) */
   discount_max?: number; supervisor_discount_max?: number; supervisor_max_discount_bp?: number;
+  /** 0158 (tranche 1): the stay restrictions these dates break, whether the caller may override them, and how the
+   *  chosen source is treated («block» refuses; «record_and_review» records with a review item — user decision 2026-11-28).
+   *  Missing on an old server: treat restrictions as none and can_override/restriction_mode by their defaults. */
+  restrictions?: StayRestrictionViolation[]; can_override?: boolean; restriction_mode?: "block" | "record_and_review";
 }
+/** 0158 (tranche 1): one violated stay rule; value carries the required minimum for min_stay */
+export interface StayRestrictionViolation { rule: "min_stay" | "closed_to_arrival" | "stop_sell"; night: string; min_stay?: number; nights?: number }
+/** 0158 (tranche 1): one row of the restrictions grid, per unit type and night; all-defaults rows do not exist */
+export interface RateRestriction { category_id: string; night: string; min_stay: number | null; closed_to_arrival: boolean; stop_sell: boolean }
 export interface RateDay { night: string; price: number | null; platform_price: number | null; available: number }
 export interface RateCategory { branch_id?: string; id: string; name: string; base_price: number; weekly_price: number | null; monthly_price: number | null; min_nightly: number | null; price_mode: "unified" | "by_channel"; units: number; days: RateDay[] }
 export interface RateCalendar { today: string; from: string; to: string; categories: RateCategory[] }
@@ -949,8 +965,21 @@ export interface DiscountReport {
 }
 
 /** Rates (0030): the price calendar, the nights of a stay, discount allowance and report, the capacity impact of a type. */
+/** 0158: the server build without migration 0158 has no fn_rate_restrictions — probe once per session and degrade silently */
+let restrictionsSupported: boolean | null = null;
+const isMissingRestrictionsFn = (e: unknown) => { const m = (e as { message?: string; code?: string }) ?? {}; return m.code === "PGRST202" || /could not find the function|function .* does not exist/i.test(m.message ?? ""); };
+
 export const ratesApi = {
   calendar: (branchId: string, from: string, to: string) => rpc<RateCalendar>("fn_rate_calendar", { p_branch: branchId, p_from: from, p_to: to }),
+  /** 0158 (tranche 1): the restrictions of a window; null when the function is not on the server (no controls then) */
+  restrictions: async (branchId: string, from: string, to: string): Promise<{ rows: RateRestriction[] } | null> => {
+    if (restrictionsSupported === false) return null;
+    try { const r = await rpc<{ rows: RateRestriction[] }>("fn_rate_restrictions", { p_branch: branchId, p_from: from, p_to: to }); restrictionsSupported = true; return r; }
+    catch (e) { if (isMissingRestrictionsFn(e)) { restrictionsSupported = false; return null; } throw e; }
+  },
+  /** 0158 (tranche 1): set or clear restrictions on cells or a group; the owner or a manager (cap «rates») */
+  setRestrictions: (p: { branch_id: string; min_stay?: number | null; clear_min_stay?: boolean; closed_to_arrival?: boolean; stop_sell?: boolean; clear?: boolean; cells?: Array<{ category_id: string; night: string }>; from?: string; to?: string; category_ids?: string[]; weekdays?: number[]; reason?: string }) =>
+    rpc<{ ok: boolean; changed: number; matched: number }>("fn_rate_restrictions_set", { p }),
   set: (p: { branch_id: string; price_halalas?: number | null; platform_price_halalas?: number | null; clear?: boolean | "price" | "platform"; cells?: Array<{ category_id: string; night: string }>; from?: string; to?: string; category_ids?: string[]; weekdays?: number[]; reason?: string }) =>
     rpc<{ ok: boolean; changed: number; matched: number }>("fn_rate_calendar_set", { p }),
   allowance: (reservationId: string) => rpc<DiscountAllowance>("fn_discount_allowance", { p_reservation: reservationId }),
@@ -991,11 +1020,17 @@ export const opsApi = {
   createReservation: (p: Record<string, unknown>) => rpc<{ ok: boolean; id: string; internal_ref: string; quote: Quote }>("fn_staff_create_reservation", { p }),
   amendStay: (id: string, newCheckOut: string, pricingMode: "keep_rate" | "reprice", reason: string, version?: number) =>
     rpc<{ ok: boolean; delta_nights?: number; finance?: Finance }>("fn_staff_amend_stay", { p_reservation: id, p_new_check_out: newCheckOut, p_pricing_mode: pricingMode, p_reason: reason, p_expected_version: version ?? null }),
+  /** 0158 (tranche 1, amendment 1): extension past a stop-sell night by the owner or a manager, with a recorded override reason */
+  amendStayOverride: (p: { reservation_id: string; new_check_out: string; pricing_mode: "keep_rate" | "reprice"; reason: string; expected_version?: number; restriction_override_reason: string }) =>
+    rpc<{ ok: boolean; delta_nights?: number; finance?: Finance }>("fn_staff_amend_stay_override", { p }),
   /** 0142: the company's VAT number and national address on a company reservation (owner, manager, supervisor); null clears */
   setCompanyTax: (id: string, vat: string | null, address: Record<string, string> | null, poBox: string | null, version?: number) =>
     rpc<{ ok: boolean }>("fn_staff_set_company_tax", { p_reservation: id, p_vat: vat, p_address: address, p_po_box: poBox, p_expected_version: version ?? null }),
   switchRoom: (id: string, roomId: string, effective: string | null, reason: string, version?: number) =>
     rpc<{ ok: boolean; entry_code_review_required: boolean; code_delivery_required?: boolean }>("fn_staff_switch_room", { p_reservation: id, p_room: roomId, p_effective: effective, p_reason: reason, p_expected_version: version ?? null }),
+  /** 0158 (amendment 1): the stop-sell switch override — the owner's or a manager's, with a recorded reason */
+  switchRoomOverride: (p: { reservation_id: string; room_id: string; effective_date: string | null; reason: string; expected_version?: number | null; restriction_override_reason: string }) =>
+    rpc<{ ok: boolean }>("fn_staff_switch_room_override", { p }),
   adjustPrice: (id: string, kind: "discount" | "adjustment" | "penalty" | "addon", amountHalalas: number, description: string, reason: string, version?: number) =>
     rpc<{ ok: boolean; finance: Finance }>("fn_staff_adjust_price", { p_reservation: id, p_kind: kind, p_amount_halalas: amountHalalas, p_description: description, p_reason: reason, p_expected_version: version ?? null }),
   addService: (id: string, serviceId: string, quantity = 1, note?: string) => rpc<{ ok: boolean; finance: Finance; late_checkout_until?: string | null }>("fn_staff_add_service", { p_reservation: id, p_service: serviceId, p_quantity: quantity, p_note: note ?? null }),

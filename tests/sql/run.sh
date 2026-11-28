@@ -131,6 +131,7 @@ echo "== running purge tenant isolation tests (0083)"
 run_tests tests/sql/purge_scope_tests.sql
 echo "== running hotel exit tests (2.12: the owner's full export, suspension, confirmed deletion, restore)"
 run_tests tests/hotel-exit/hotel_exit_tests.sql
+run_tests tests/hotel-exit/hotel_exit_former_owner_tests.sql
 echo "== running 0115-0120 and 0122 isolation gap suites (before the trial-data erase, they need the seed rows)"
 run_tests tests/sql/individual_read_gates_0115_0120_tests.sql
 run_tests tests/sql/review_platform_scope_0119_0120_tests.sql
@@ -201,3 +202,5 @@ echo "== running person name parts tests (0141: two-letter rule, repeated-letter
 run_tests tests/sql/person_name_parts_0141_tests.sql
 echo "== running company tax tests (0142: VAT and address validation, 0143: detail mask)"
 run_tests tests/sql/company_tax_0142_0143_tests.sql
+echo "== running stay restrictions tests (0158)"
+run_tests tests/sql/rate_restrictions_tests.sql

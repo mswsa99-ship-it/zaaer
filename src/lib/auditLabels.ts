@@ -69,7 +69,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "cash_account.updated": "تعديل صندوق أو حساب",
   "cash_account.archived": "أرشفة صندوق أو حساب",
   "cash_account.restored": "استعادة صندوق أو حساب",
-  "rates.updated": "تعديل الأسعار",
+  "rates.updated": "تعديل الأسعار", "rates.restrictions_updated": "تعديل قيود الإقامة", "reservation.restriction_override": "تجاوز قيد إقامة بسبب مسجّل", "reservation.restriction_recorded": "تسجيل حجز يخالف قيود الإقامة",
   "review.marked": "مراجعة بند من قائمة المراجعة",
   // access and codes
   deliver_access_code: "تسليم رمز الدخول",

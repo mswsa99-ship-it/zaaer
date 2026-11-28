@@ -6,7 +6,7 @@ import { ArrowLeft, CalendarPlus, Calculator, Plus, X, Users, Search, ShieldBan,
 import { supabase } from "../../lib/supabase";
 import { useAuth } from "../../lib/auth";
 import { useBranchQuery, must } from "../../lib/useBranchQuery";
-import { opsApi, guestProfileApi, toArabicError, type Quote, type PriceRun, type GuestProfileRow } from "../../lib/api";
+import { opsApi, guestProfileApi, toArabicError, type Quote, type PriceRun, type GuestProfileRow, type StayRestrictionViolation } from "../../lib/api";
 import { Stars } from "../../components/Guests";
 import { Card, SectionTitle, ErrorBanner, Spinner, LoadErrorCard } from "../../components/ui";
 import { Field, MoneyInput, Toggle } from "../../components/forms";
@@ -101,6 +101,14 @@ export default function StaffReservationNew() {
   const source = sources.find((s) => s.id === f.source_id);
   const cat = cats.find((c) => c.id === f.category_id);
 
+  // 0158 (tranche 1): the stay restrictions these dates break — the server (quote) is the authority, the key missing on an old server means none
+  const [ovReason, setOvReason] = useState(""); const [ovTried, setOvTried] = useState(false);
+  const restrViolations = quote?.restrictions ?? [];
+  const restrMode = quote?.restriction_mode ?? "block";
+  const restrCanOverride = quote?.can_override === true;
+  // a violating stay on a DIRECT source: everyone is blocked from the normal save; the owner's or manager's override is its own action
+  const restrBlocked = restrViolations.length > 0 && restrMode !== "record_and_review";
+
   // live quote + availability from the server (the browser never computes prices)
   useEffect(() => {
     // a unit type that is not one of the active branch's (a branch switch in progress) is never quoted
@@ -132,7 +140,7 @@ export default function StaffReservationNew() {
     return () => { alive = false; window.clearTimeout(t); };
   }, [branchId, f.category_id, f.check_in, f.check_out, f.guest_name, f.guest_phone, nights]);
 
-  async function submit() {
+  async function submit(restrictionOverride?: string) {
     // the server also refuses a discount without its reason; say it here, at the field, and move there
     if (canDiscount && f.discount > 0 && !f.discount_reason.trim()) {
       setReasonTried(true); setError(null);
@@ -150,6 +158,8 @@ export default function StaffReservationNew() {
         guest_profile_id: guest?.id ?? null, new_profile: newProfile,
         guest_name: f.guest_name, guest_phone: f.guest_phone || null, nationality: f.nationality || null, booking_type: f.booking_type, company_name: f.company_name || null, visit_purpose: f.visit_purpose || null,
         notes: f.notes || null, confirm: f.confirm, discount_halalas: canDiscount ? f.discount : 0, discount_reason: f.discount_reason || null,
+        // 0158 (amendment 1): the owner's or manager's override — only ever sent from the explicit override action
+        ...(restrictionOverride ? { restriction_override_reason: restrictionOverride } : {}),
         ...(extraUnits.length > 0 ? { units: [main, ...extraUnits.map((u) => ({ category_id: u.category_id, room_id: null, adults: u.adults, companions: u.companions, companions_details: [], nightly_rate_halalas: null, discount_halalas: 0 }))] } : {}) });
       // company VAT number and P.O. box (owner, manager, supervisor): saved right after the booking exists, through the same
       // version-guarded setter the Stay tab uses. The booking is never lost if this second call fails.
@@ -180,6 +190,7 @@ export default function StaffReservationNew() {
   // 6.8 (U9): a disabled create button always says why (the first missing condition, in the order the form is filled)
   const blockReason: string | null =
     nights <= 0 ? "اختر تاريخ وصول ومغادرة صحيحين (ليلة واحدة على الأقل)."
+    : restrBlocked ? "التواريخ المختارة تخالف قيد إقامة لهذا النوع — التفاصيل في الرسالة الحمراء."
     : !f.guest_name.trim() ? "اكتب اسم النزيل."
     : !guestDataOk ? "أكمل بيانات النزيل (الجوال) أو صحّح الخطأ الظاهر تحت الحقل."
     : vatErr || poBoxErr ? "صحّح الرقم الضريبي أو صندوق البريد."
@@ -253,6 +264,7 @@ export default function StaffReservationNew() {
             </div>
             {/* FRONT-15 / FRONT-08: say why the booking cannot be made yet, instead of a silent disabled button */}
             {nights <= 0 && <p className="mt-2 text-sm text-danger-600" role="alert">المغادرة يجب أن تكون بعد الوصول.</p>}
+            {nights > 0 && restrViolations.length > 0 && <RestrictionNotice violations={restrViolations} mode={restrMode} />}
             {nights > 0 && f.check_in < todayISO() && !pastStay && <p className="mt-2 text-sm text-warning-700">تاريخ الوصول قبل اليوم — تأكد من الشهر.</p>}
             {nights > 0 && pastStay && (canLate ? (
               <div className="mt-3 rounded-xl border border-warning-500/30 bg-warning-500/10 p-3" data-testid="late-entry">
@@ -383,8 +395,17 @@ export default function StaffReservationNew() {
                 </p>
               </div>
             )}
+            {restrViolations.length > 0 && <RestrictionNotice violations={restrViolations} mode={restrMode} />}
             <button type="submit" disabled={busy || !!blockReason} aria-describedby={blockReason ? "create-block-reason" : undefined} title={blockReason ?? undefined} className="btn-primary mt-4 w-full" data-testid="create-reservation">{busy ? <Spinner className="h-4 w-4" /> : <CalendarPlus className="h-4 w-4" />} {extraUnits.length > 0 ? `إنشاء ${extraUnits.length + 1} حجوزات` : "إنشاء الحجز"}</button>
             {blockReason && !busy && <p id="create-block-reason" className="mt-2 text-xs text-ink-600" role="status" data-testid="create-block-reason">لا يمكن الإنشاء الآن: {blockReason}</p>}
+            {restrBlocked && restrCanOverride && (
+              <div className="mt-3 rounded-xl border border-rai-danger p-3" data-testid="restriction-override">
+                <Field label="سبب تجاوز القيد (إلزامي، يُسجَّل في سجل الإجراءات)" error={ovTried && ovReason.trim().length < 3 ? "اكتب سببًا من 3 أحرف على الأقل." : null}>
+                  <input className="input" value={ovReason} maxLength={500} aria-invalid={(ovTried && ovReason.trim().length < 3) || undefined} onChange={(e) => setOvReason(e.target.value)} data-testid="restriction-override-reason" />
+                </Field>
+                <button type="button" disabled={busy || ovReason.trim().length < 3} onClick={() => { setOvTried(true); if (ovReason.trim().length >= 3) void submit(ovReason.trim()); }} className="btn-outline mt-2 w-full border-rai-danger text-rai-danger" data-testid="create-reservation-override">إنشاء الحجز مع تجاوز القيد</button>
+              </div>
+            )}
           </Card>
         </div>
       </form>
@@ -401,6 +422,26 @@ function CountSelect({ value, min, max, onChange, label, invalid, id }: { value:
   );
 }
 const STEPS = ["المدة والوحدة", "النزيل", "المصدر والسعر"];
+/** 0158: the Arabic line of one violated rule, naming the rule and its night */
+function restrLineAr(v: StayRestrictionViolation): string {
+  const d = `${v.night.slice(8, 10)}/${v.night.slice(5, 7)}/${v.night.slice(0, 4)}`;
+  if (v.rule === "min_stay") return `الوصول في ${d}: أقل مدة إقامة ${v.min_stay === 2 ? "ليلتان" : `${v.min_stay ?? ""} ليالٍ`} والمدة المختارة أقصر.`;
+  if (v.rule === "closed_to_arrival") return `الوصول في ${d} مغلق لهذا النوع.`;
+  return `ليلة ${d} عليها إيقاف بيع لهذا النوع.`;
+}
+/** 0158: red block on a direct source; amber «recorded with a review item» on a booking the staff entered as a platform booking (user decisions 2026-11-28) */
+function RestrictionNotice({ violations, mode }: { violations: StayRestrictionViolation[]; mode: "block" | "record_and_review" }) {
+  const review = mode === "record_and_review";
+  return (
+    <div className={`mt-3 rounded-xl border p-3 text-sm ${review ? "border-rai-warning bg-rai-warning-tint text-rai-warning" : "border-rai-danger bg-rai-danger-tint text-rai-danger"}`} role="alert" data-testid={review ? "restriction-review-note" : "restriction-block"}>
+      <p className="font-semibold">{review ? "التواريخ تخالف قيد إقامة — سيُسجَّل الحجز مع تنبيه مراجعة" : "لا يمكن الحجز في هذه التواريخ"}</p>
+      <ul className="mt-1 list-inside list-disc space-y-0.5 text-xs" data-testid="restriction-lines">{violations.map((v, i) => <li key={`${v.rule}-${v.night}-${i}`} dir="rtl">{restrLineAr(v)}</li>)}</ul>
+      <p className="mt-1 text-xs">{review
+        ? "يُسجَّل الحجز لأنه أُدخل كحجز منصة برقمها، ويُضاف تنبيه مراجعة يراه المالك. هذا إثبات لما أدخله الموظف عن الحجز في المنصة، وليس تأكيدًا من المنصة نفسها."
+        : "غيّر التواريخ أو نوع الوحدة. للمالك أو المدير تجاوز القيد بسبب يُسجَّل، من خطوة المصدر والسعر."}</p>
+    </div>
+  );
+}
 function WizardNav({ step, setStep, canNext, reason, onBlocked }: { step: 1 | 2 | 3; setStep: (n: 1 | 2 | 3) => void; canNext: boolean; reason: string | null; onBlocked: () => void }) {
   return (
     <div><div className="flex justify-between gap-2" data-testid="wizard-nav">
