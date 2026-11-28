@@ -22,6 +22,25 @@ describe("CT — company VAT number and address", () => {
     const after = ((await client.from("reservations").select("id, version, company_vat_number, company_address")).data as any[]).find((x) => x.id === r.id);
     expect(after.company_vat_number).toBe("300000000000003"); expect(after.company_address.city).toBe("الرياض"); expect(after.version).toBe(r.version + 1);
   });
+  it("CT01b VAT plus a free-text P.O. box alone (no national address) is saved; padded, empty and multi-line values are refused, long text is accepted; null clears", async () => {
+    const r = await firstReservation(); const get = async () => ((await client.from("reservations").select("id, version, company_po_box, company_address")).data as any[]).find((x) => x.id === r.id);
+    expect((await rpc("fn_staff_set_company_tax", { p_reservation: r.id, p_vat: "300000000000003", p_address: null, p_po_box: "ص.ب 4321", p_expected_version: r.version })).data).toEqual({ ok: true });
+    let a = await get(); expect(a.company_po_box).toBe("ص.ب 4321"); expect(a.company_address).toBeNull();
+    for (const bad of [" 12", "", "1\n2"]) expect((await rpc("fn_staff_set_company_tax", { p_reservation: r.id, p_vat: null, p_address: null, p_po_box: bad, p_expected_version: a.version })).error?.message).toMatch(/VALIDATION: po_box/);
+    expect((await rpc("fn_staff_set_company_tax", { p_reservation: r.id, p_vat: null, p_address: null, p_po_box: "x".repeat(60), p_expected_version: a.version })).data).toEqual({ ok: true });
+    a = await get(); expect(a.company_po_box).toHaveLength(60);
+    expect((await rpc("fn_staff_set_company_tax", { p_reservation: r.id, p_vat: null, p_address: null, p_po_box: null, p_expected_version: a.version })).data).toEqual({ ok: true });
+    a = await get(); expect(a.company_po_box).toBeNull();
+  });
+  it("CT01c the OLD 4-argument call (no p_po_box) keeps the current P.O. box; the new call can clear it", async () => {
+    const r = await firstReservation(); const get = async () => ((await client.from("reservations").select("id, version, company_po_box, company_vat_number")).data as any[]).find((x) => x.id === r.id);
+    await rpc("fn_staff_set_company_tax", { p_reservation: r.id, p_vat: "300000000000003", p_address: null, p_po_box: "9876", p_expected_version: r.version });
+    let a = await get(); expect(a.company_po_box).toBe("9876");
+    expect((await rpc("fn_staff_set_company_tax", { p_reservation: r.id, p_vat: "300000000000013", p_address: null, p_expected_version: a.version })).data).toEqual({ ok: true });
+    a = await get(); expect(a.company_po_box).toBe("9876"); expect(a.company_vat_number).toBe("300000000000013");
+    await rpc("fn_staff_set_company_tax", { p_reservation: r.id, p_vat: null, p_address: null, p_po_box: null, p_expected_version: a.version });
+    expect((await get()).company_po_box).toBeNull();
+  });
   it("CT02 a wrong VAT number, an incomplete address and a missing version are refused", async () => {
     const r = await firstReservation();
     expect((await rpc("fn_staff_set_company_tax", { p_reservation: r.id, p_vat: "12345", p_address: null, p_expected_version: r.version })).error?.message).toMatch(/VALIDATION: vat_number/);

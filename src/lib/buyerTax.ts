@@ -28,3 +28,14 @@ export function checkBuyerAddress(a: Partial<BuyerAddress>): string[] {
 }
 
 export const BUYER_ADDRESS_LABELS_AR: Record<string, string> = { street: "اسم الشارع", building_number: "رقم المبنى (4 أرقام)", postal_code: "الرمز البريدي (5 أرقام)", city: "المدينة", district: "الحي" };
+
+/**
+ * Company P.O. box: free text like the company name next to it. No postal or legal format is enforced (no source for one was
+ * found). Only ordinary input hygiene: trimmed, and no control characters such as a new line. Returns the trimmed value ("" when empty).
+ */
+export function hasControlChar(s: string): boolean { for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); if (c < 32 || c === 127) return true; } return false; }
+export function checkPoBox(raw: string | null | undefined): string {
+  const v = String(raw ?? "").trim();
+  if (hasControlChar(v)) throw new Error("VALIDATION: po_box");
+  return v;
+}

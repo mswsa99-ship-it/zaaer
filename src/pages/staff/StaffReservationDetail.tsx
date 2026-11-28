@@ -1,11 +1,12 @@
 import { useEffect, useState, useCallback } from "react";
 import { auditActionLabel } from "../../lib/auditLabels";
-import { useParams, useNavigate, Link } from "react-router-dom";
+import { useParams, useNavigate, useLocation, Link } from "react-router-dom";
 import { ArrowLeft, UserCheck, UserX, CreditCard, CheckCircle2, XCircle, Sparkles, DoorClosed, IdCard, Printer, UserPlus } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { useAuth } from "../../lib/auth";
 import { staffApi, toArabicError } from "../../lib/api";
 import { Card, Spinner, EmptyState, ErrorBanner, Badge } from "../../components/ui";
+import { Notice } from "../../components/roomai";
 import {
   RESERVATION_STATUS_LABELS, PAYMENT_STATUS_LABELS, GUEST_VERIFICATION_LABELS, RELATIONSHIP_LABELS, IDENTITY_TYPE_LABELS, ROOM_STATUS_LABELS,
   type ReservationStatus, type PaymentStatus, type GuestVerificationStatus, type AccessStatus, type IdentityType, type RoomStatus,
@@ -55,6 +56,8 @@ const RESERVATION_SELECT = `
 `;
 
 export default function StaffReservationDetail() {
+  // set by the new-booking wizard when the booking was made but the company VAT number / P.O. box could not be saved on every unit
+  const companyTaxNotice = (useLocation().state as { companyTaxNotice?: string } | null)?.companyTaxNotice ?? null;
   const { id } = useParams();
   const navigate = useNavigate();
   const { profile, can, permissions } = useAuth();
@@ -231,6 +234,7 @@ export default function StaffReservationDetail() {
       {extra && <GuestAlerts d={extra} onChanged={load} part="info" />}
 
       {loadError && <div className="mb-4"><ErrorBanner message={loadError} /></div>}
+      {companyTaxNotice && <div className="mb-4"><Notice kind="warning" testId="company-tax-save-failed">{companyTaxNotice}</Notice></div>}
       {actionError && <div className="mb-4"><ErrorBanner message={actionError} /></div>}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
         {/* Guests / Identity */}

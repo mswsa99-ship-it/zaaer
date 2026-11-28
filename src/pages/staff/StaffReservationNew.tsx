@@ -12,7 +12,9 @@ import { Card, SectionTitle, ErrorBanner, Spinner, LoadErrorCard } from "../../c
 import { Field, MoneyInput, Toggle } from "../../components/forms";
 import { BranchPicker } from "../../components/BranchPicker";
 import { formatCurrency, todayISO } from "../../lib/utils";
-import { checkPersonName, checkPhone, fieldError } from "../../lib/validation";
+import { checkPersonName, checkPhone, fieldError, latinDigits } from "../../lib/validation";
+import { checkVatNumber, checkPoBox } from "../../lib/buyerTax";
+import { saveCompanyTaxAfterCreate } from "../../lib/companyTaxSave";
 import { VALIDATION_AR } from "../../lib/api";
 import { CLEANLINESS_LABELS } from "../../lib/types";
 import { DateRangePicker } from "../../components/DateRangePicker";
@@ -28,7 +30,7 @@ const addDays = (d: string, n: number) => { const x = new Date(d + "T00:00:00Z")
 
 export default function StaffReservationNew() {
   const navigate = useNavigate();
-  const { profile, can } = useAuth();
+  const { profile, can, canFull } = useAuth();
   // a rate below the quote stays the owner's and the manager's (0030); the discount follows the matrix (decision 71)
   const isMgr = profile?.role === "owner" || profile?.role === "manager";
   // decision 9: the supervisor discounts too, within the branch's percentage and the type's minimum (the quote says how much)
@@ -42,7 +44,7 @@ export default function StaffReservationNew() {
     return { cats: must(c) as Cat[], sources: must(s) as Src[] };
   }, [], NO_OPTIONS);
   const { cats, sources } = opts.data; const branchId = opts.branchId;
-  const [f, setF] = useState({ check_in: todayISO(), check_out: addDays(todayISO(), 1), category_id: "", room_id: "", source_id: "", external_ref: "", guest_name: "", guest_phone: "", nationality: "", adults: 1, companions: 0, booking_type: "individual", company_name: "", visit_purpose: "", notes: "", confirm: true, override: false, nightly_rate: null as number | null, discount: 0, discount_reason: "",
+  const [f, setF] = useState({ check_in: todayISO(), check_out: addDays(todayISO(), 1), category_id: "", room_id: "", source_id: "", external_ref: "", guest_name: "", guest_phone: "", nationality: "", adults: 1, companions: 0, booking_type: "individual", company_name: "", company_vat: "", company_po_box: "", visit_purpose: "", notes: "", confirm: true, override: false, nightly_rate: null as number | null, discount: 0, discount_reason: "",
     // decision 4: a platform's booking says who collects and the day it was booked there
     platform_collects: null as boolean | null, platform_booked_on: todayISO() });
   // IX-05: what is typed survives a reload (a draft in this tab only, per branch), and leaving the page asks first
@@ -149,6 +151,13 @@ export default function StaffReservationNew() {
         guest_name: f.guest_name, guest_phone: f.guest_phone || null, nationality: f.nationality || null, booking_type: f.booking_type, company_name: f.company_name || null, visit_purpose: f.visit_purpose || null,
         notes: f.notes || null, confirm: f.confirm, discount_halalas: canDiscount ? f.discount : 0, discount_reason: f.discount_reason || null,
         ...(extraUnits.length > 0 ? { units: [main, ...extraUnits.map((u) => ({ category_id: u.category_id, room_id: null, adults: u.adults, companions: u.companions, companions_details: [], nightly_rate_halalas: null, discount_halalas: 0 }))] } : {}) });
+      // company VAT number and P.O. box (owner, manager, supervisor): saved right after the booking exists, through the same
+      // version-guarded setter the Stay tab uses. The booking is never lost if this second call fails.
+      if (companyTaxVisible && (vatClean || poBoxClean)) {
+        const ids = (r as unknown as { ids?: string[] }).ids ?? [r.id];
+        const out = await saveCompanyTaxAfterCreate(ids, vatClean, poBoxClean, opsApi);
+        if (out.failed.length) { clearDraft(); navigate(`/staff/reservations/${r.id}`, { state: { companyTaxNotice: `تم إنشاء الحجز، لكن تعذّر حفظ الرقم الضريبي أو صندوق البريد على ${out.failed.length} من ${ids.length} حجز: ${toArabicError(out.failed[0].error)}. أضفهما من تبويب الإقامة في صفحة الحجز.` } }); return; }
+      }
       clearDraft();
       navigate(`/staff/reservations/${r.id}`);
     } catch (e) { setError(toArabicError(e)); } finally { setBusy(false); }
@@ -158,6 +167,11 @@ export default function StaffReservationNew() {
   // 0047: the server refuses these too; the form says so while typing (an untouched empty phone is not shouted at)
   // User rule, 25 Nov 12:32 voice note (name must be two-part; 2 letters per part agreed at 13:16-13:17): the main guest name has at least two parts; checkPersonName covers each part
   const nameErr = fieldError(() => { checkPersonName(f.guest_name); if (f.guest_name.trim() && f.guest_name.trim().split(/\s+/).filter(Boolean).length < 2) throw new Error("VALIDATION: booking_name_two_parts"); }, VALIDATION_AR);
+  const companyTaxVisible = f.booking_type === "company" && canFull("voucher.correct");   // the same gate as the Stay tab button
+  const vatClean = companyTaxVisible ? latinDigits(f.company_vat ?? "").replace(/\s/g, "") : "";
+  const poBoxClean = companyTaxVisible ? (f.company_po_box ?? "").trim() : "";
+  const vatErr = vatClean ? fieldError(() => checkVatNumber(vatClean), { ...VALIDATION_AR, vat_number_format: "الرقم الضريبي 15 رقمًا يبدأ وينتهي بـ 3" } as typeof VALIDATION_AR) : null;
+  const poBoxErr = poBoxClean ? fieldError(() => checkPoBox(poBoxClean), { po_box: "صندوق البريد لا يقبل أسطرًا جديدة" }) : null;
   const phoneErr = f.guest_phone.trim() ? fieldError(() => checkPhone(f.guest_phone, false), VALIDATION_AR) : null;
   const companionErr = companionRows.map((c) => fieldError(() => checkPersonName(c.full_name), VALIDATION_AR));
   const guestDataOk = !nameErr && !phoneErr && companionErr.every((x) => !x) && (!!guest || !!f.guest_phone.trim());
@@ -168,6 +182,7 @@ export default function StaffReservationNew() {
     nights <= 0 ? "اختر تاريخ وصول ومغادرة صحيحين (ليلة واحدة على الأقل)."
     : !f.guest_name.trim() ? "اكتب اسم النزيل."
     : !guestDataOk ? "أكمل بيانات النزيل (الجوال) أو صحّح الخطأ الظاهر تحت الحقل."
+    : vatErr || poBoxErr ? "صحّح الرقم الضريبي أو صندوق البريد."
     : !capacityOk ? "عدد النزلاء يتجاوز سعة نوع الوحدة، قلّل العدد أو اختر نوعًا أوسع."
     : pastStay && !canLate ? "الإقامة في الماضي وصلاحيتك لا تسمح بالتسجيل المتأخر."
     : pastStay && !lateReason.trim() ? "اكتب سبب التسجيل المتأخر."
@@ -317,6 +332,8 @@ export default function StaffReservationNew() {
               </>}
               <Field label="نوع الحجز"><select className="input" value={f.booking_type} onChange={(e) => setF({ ...f, booking_type: e.target.value })}><option value="individual">فرد</option><option value="company">شركة</option></select></Field>
               {f.booking_type === "company" && <Field label="اسم الشركة"><input className="input" value={f.company_name} onChange={(e) => setF({ ...f, company_name: e.target.value })} /></Field>}
+              {companyTaxVisible && <Field label="الرقم الضريبي (اختياري)" hint="15 رقمًا يبدأ وينتهي بـ 3" error={vatErr}><input className="input" dir="ltr" inputMode="numeric" value={f.company_vat ?? ""} data-testid="new-company-vat" onChange={(e) => setF({ ...f, company_vat: e.target.value })} /></Field>}
+              {companyTaxVisible && <Field label="صندوق البريد (اختياري)" error={poBoxErr}><input className="input" dir="ltr" inputMode="numeric" value={f.company_po_box ?? ""} data-testid="new-company-po-box" onChange={(e) => setF({ ...f, company_po_box: e.target.value })} /></Field>}
               <Field label="الغرض"><select className="input" value={f.visit_purpose} onChange={(e) => setF({ ...f, visit_purpose: e.target.value })}><option value="">—</option>{["سياحة", "زيارة أقارب", "عمل", "ديني", "رياضة وترفيه", "أخرى"].map((x) => <option key={x} value={x}>{x}</option>)}</select></Field>
               <Field label="ملاحظات" className="sm:col-span-2"><textarea className="input" rows={2} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
             </div>

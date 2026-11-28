@@ -14,7 +14,7 @@ import { CancelDialog } from "./Guests";
 import { useAuth } from "../lib/auth";
 import { supabase } from "../lib/supabase";
 import { Card, Badge, ErrorBanner, Spinner, AmountBox, AmountGrid } from "./ui";
-import { checkVatNumber, checkBuyerAddress, BUYER_ADDRESS_LABELS_AR } from "../lib/buyerTax";
+import { checkVatNumber, checkBuyerAddress, checkPoBox, BUYER_ADDRESS_LABELS_AR } from "../lib/buyerTax";
 import { latinDigits } from "../lib/validation";
 import { Modal, Field, ActionForm, Submit, MoneyInput, ReasonInput , NumberInput} from "./forms";
 import { PAYMENT_METHOD_LABELS, VOUCHER_KIND_LABELS, CHARGE_KIND_LABELS, CLEANLINESS_LABELS, ACTIVE_PAYMENT_METHODS, METHOD_ACCOUNT_KIND, METHOD_NEEDS_REFERENCE, type PaymentMethod, type VoucherKind, type ChargeKind } from "../lib/types";
@@ -105,7 +105,7 @@ export function ReservationOperations({ reservationId, refreshKey, onChanged }: 
         )}
         {tab === "stay" && (can("stay.extend") || can("room.assign") || can("res.cancel")) && (
           <div className="mt-4 flex flex-wrap gap-2 border-t border-ink-50 pt-3">
-            {isMgr && r.booking_type === "company" && open && <button onClick={() => setDialog("company_tax")} className="btn-outline text-xs" data-testid="company-tax-open"><FileText className="h-3.5 w-3.5" /> الرقم الضريبي وعنوان الشركة</button>}
+            {isMgr && r.booking_type === "company" && open && <button onClick={() => setDialog("company_tax")} className="btn-outline text-xs" data-testid="company-tax-open"><FileText className="h-3.5 w-3.5" /> الرقم الضريبي وصندوق البريد</button>}
             {can("stay.extend") && ["confirmed", "checked_in", "pending_verification"].includes(r.status) && <button onClick={() => setDialog("extend")} className="btn-outline text-xs"><CalendarRange className="h-3.5 w-3.5" /> تغيير المغادرة / تمديد</button>}
             {can("room.assign") && ["confirmed", "checked_in", "pending_verification"].includes(r.status) && <button onClick={() => setDialog("switch")} className="btn-outline text-xs"><ArrowLeftRight className="h-3.5 w-3.5" /> تبديل الوحدة</button>}
             {can("res.cancel") && ["confirmed", "pending_verification", "draft"].includes(r.status) && <button onClick={() => setDialog("cancel")} className="btn-ghost text-xs text-danger-600"><Ban className="h-3.5 w-3.5" /> إلغاء الحجز</button>}
@@ -528,20 +528,22 @@ function ExtendDialog({ open, d, onClose, onDone }: { open: boolean; d: Reservat
 function CompanyTaxDialog({ open, d, onClose, onDone }: { open: boolean; d: ReservationDetail; onClose: () => void; onDone: () => Promise<void> }) {
   const r = d.reservation;
   const cur = (r.company_address ?? {}) as Record<string, string>;
-  const [vat, setVat] = useState(""); const [a, setA] = useState({ street: "", building_number: "", postal_code: "", city: "", district: "" });
-  useEffect(() => { if (open) { setVat(String(r.company_vat_number ?? "")); setA({ street: cur.street ?? "", building_number: cur.building_number ?? "", postal_code: cur.postal_code ?? "", city: cur.city ?? "", district: cur.district ?? "" }); } // eslint-disable-next-line react-hooks/exhaustive-deps
+  const [vat, setVat] = useState(""); const [poBox, setPoBox] = useState(""); const [a, setA] = useState({ street: "", building_number: "", postal_code: "", city: "", district: "" });
+  useEffect(() => { if (open) { setVat(String(r.company_vat_number ?? "")); setPoBox(String(r.company_po_box ?? "")); setA({ street: cur.street ?? "", building_number: cur.building_number ?? "", postal_code: cur.postal_code ?? "", city: cur.city ?? "", district: cur.district ?? "" }); } // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, r.id, r.version]);
   const anyAddr = Object.values(a).some((x) => x.trim());
   return (
-    <Modal open={open} title="الرقم الضريبي وعنوان الشركة" onClose={onClose}>
+    <Modal open={open} title="الرقم الضريبي وصندوق بريد الشركة" onClose={onClose}>
       <ActionForm onSubmit={async () => {
         const v = latinDigits(vat).replace(/\s/g, ""); checkVatNumber(v);
         let address: Record<string, string> | null = null;
         if (anyAddr) { const miss = checkBuyerAddress(a); if (miss.length) throw new Error("VALIDATION: " + miss.map((m) => BUYER_ADDRESS_LABELS_AR[m]).join("، ")); address = { street: a.street.trim(), building_number: latinDigits(a.building_number.trim()), postal_code: latinDigits(a.postal_code.trim()), city: a.city.trim(), district: a.district.trim(), country_code: "SA" }; }
-        await opsApi.setCompanyTax(r.id, v || null, address, r.version); await onDone();
+        const pb = checkPoBox(poBox);
+        await opsApi.setCompanyTax(r.id, v || null, address, pb || null, r.version); await onDone();
       }}>
         <div className="space-y-3" data-testid="company-tax-form">
           <Field label="الرقم الضريبي (15 رقمًا يبدأ وينتهي بـ 3)"><input className="input" dir="ltr" inputMode="numeric" value={vat} data-testid="company-vat" onChange={(e) => setVat(e.target.value)} /></Field>
+          <Field label="صندوق البريد"><input className="input" dir="ltr" inputMode="numeric" value={poBox} data-testid="company-po-box" onChange={(e) => setPoBox(e.target.value)} /></Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="اسم الشارع"><input className="input" value={a.street} onChange={(e) => setA({ ...a, street: e.target.value })} /></Field>
             <Field label="رقم المبنى (4 أرقام)"><input className="input" dir="ltr" inputMode="numeric" value={a.building_number} onChange={(e) => setA({ ...a, building_number: e.target.value })} /></Field>

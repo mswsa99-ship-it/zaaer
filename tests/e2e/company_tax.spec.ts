@@ -24,15 +24,17 @@ test("the owner saves a company VAT number and address; wrong values are refused
   await page.getByRole("button", { name: "حفظ", exact: true }).click();
   await expect(page.getByRole("dialog")).toBeVisible();                       // refused: still open
   await page.getByTestId("company-vat").fill("300000000000003");
-  const inputs = form.locator("input");
-  await inputs.nth(1).fill("شارع الملك فهد"); await inputs.nth(2).fill("12"); await inputs.nth(3).fill("12345"); await inputs.nth(4).fill("الرياض"); await inputs.nth(5).fill("العليا");
+  await page.getByTestId("company-po-box").fill("12345");
+  const inputs = form.locator("input");   // 0 VAT, 1 P.O. box, 2 street, 3 building, 4 postal, 5 city, 6 district
+  await inputs.nth(2).fill("شارع الملك فهد"); await inputs.nth(3).fill("12"); await inputs.nth(4).fill("12345"); await inputs.nth(5).fill("الرياض"); await inputs.nth(6).fill("العليا");
   await page.getByRole("button", { name: "حفظ", exact: true }).click();
   await expect(page.getByRole("dialog")).toBeVisible();                       // building number has 2 digits: refused
-  await inputs.nth(2).fill("1234");
+  await inputs.nth(3).fill("1234");
   await page.screenshot({ path: "/tmp/proof/company-tax-modal.png" });
   await page.getByRole("button", { name: "حفظ", exact: true }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
   await page.getByTestId("company-tax-open").click();
   await expect(page.getByTestId("company-vat")).toHaveValue("300000000000003");
-  await expect(form.locator("input").nth(4)).toHaveValue("الرياض");
+  await expect(page.getByTestId("company-po-box")).toHaveValue("12345");
+  await expect(form.locator("input").nth(5)).toHaveValue("الرياض");
 });

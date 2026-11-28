@@ -992,8 +992,8 @@ export const opsApi = {
   amendStay: (id: string, newCheckOut: string, pricingMode: "keep_rate" | "reprice", reason: string, version?: number) =>
     rpc<{ ok: boolean; delta_nights?: number; finance?: Finance }>("fn_staff_amend_stay", { p_reservation: id, p_new_check_out: newCheckOut, p_pricing_mode: pricingMode, p_reason: reason, p_expected_version: version ?? null }),
   /** 0142: the company's VAT number and national address on a company reservation (owner, manager, supervisor); null clears */
-  setCompanyTax: (id: string, vat: string | null, address: Record<string, string> | null, version?: number) =>
-    rpc<{ ok: boolean }>("fn_staff_set_company_tax", { p_reservation: id, p_vat: vat, p_address: address, p_expected_version: version ?? null }),
+  setCompanyTax: (id: string, vat: string | null, address: Record<string, string> | null, poBox: string | null, version?: number) =>
+    rpc<{ ok: boolean }>("fn_staff_set_company_tax", { p_reservation: id, p_vat: vat, p_address: address, p_po_box: poBox, p_expected_version: version ?? null }),
   switchRoom: (id: string, roomId: string, effective: string | null, reason: string, version?: number) =>
     rpc<{ ok: boolean; entry_code_review_required: boolean; code_delivery_required?: boolean }>("fn_staff_switch_room", { p_reservation: id, p_room: roomId, p_effective: effective, p_reason: reason, p_expected_version: version ?? null }),
   adjustPrice: (id: string, kind: "discount" | "adjustment" | "penalty" | "addon", amountHalalas: number, description: string, reason: string, version?: number) =>
@@ -1067,7 +1067,7 @@ export interface ReservationRow {
   /** 0038: the group, the hold, the ban (money roles) and the main guest's rating (owner, manager, supervisor) */
   group_ref?: string | null; hold?: boolean; ban?: boolean | null; rating?: number | null;
   /** 0040 (decision 14): the columns the column picker offers */
-  booking_type?: string | null; company_name?: string | null; price_basis?: string | null; adults?: number; companions?: number;
+  booking_type?: string | null; company_name?: string | null; company_po_box?: string | null; price_basis?: string | null; adults?: number; companions?: number;
   platform_booked_on?: string | null; platform_collects?: boolean | null; created_by_name?: string | null;
   actual_check_in?: string | null; actual_check_out?: string | null; cancelled_at?: string | null; cancel_reference?: string | null;
   discount_halalas?: number | null; nightly_rate_halalas?: number | null;
