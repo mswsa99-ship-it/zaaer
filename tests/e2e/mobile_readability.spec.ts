@@ -53,9 +53,12 @@ test.describe("mobile readability (390px)", () => {
     }
   });
 
-  test("MOBTAB the finance tab strip scrolls and shows an edge cue", async ({ page, loginAs }) => {
+  test("MOBTAB the centre tab strip scrolls and shows an edge cue; finance workspaces wrap inside the screen", async ({ page, loginAs }) => {
     await loginAs("owner");
     await page.goto("/#/staff/payments", { waitUntil: "networkidle" });
+    const fin = await page.getByTestId("finance-workspaces").evaluate((e) => ({ sw: e.scrollWidth, cw: e.clientWidth }));
+    expect(fin.sw).toBeLessThanOrEqual(fin.cw + 1);   // finance no longer scrolls sideways: its workspaces wrap
+    await page.goto("/#/staff/followups", { waitUntil: "networkidle" });
     const nav = page.getByTestId("hub-tabs");
     await expect(nav).toBeVisible();
     const m = await nav.evaluate((e) => ({ sw: e.scrollWidth, cw: e.clientWidth, bg: getComputedStyle(e).backgroundImage }));

@@ -37,8 +37,6 @@ export const test = base.extend<{ errors: string[]; go: (path: string) => Promis
     await use(async (path: string) => {
       await page.goto(`/#${path}`, { waitUntil: "networkidle" });
       await page.waitForTimeout(250);
-      // the reservations list now OPENS on «يحتاج إجراء» (approved 00:37/00:38); the specs that test the table ask for the full list, one tap, like a person would
-      if (path === "/staff/reservations") { const all = page.getByTestId("res-quick-all"); const needs = page.getByTestId("res-quick-needs"); if (await all.count() && await needs.count() && (await needs.getAttribute("aria-pressed")) === "true") await all.click(); }
     });
   },
   loginAs: async ({ page }, use) => {
@@ -78,6 +76,7 @@ export { expect };
 /** Opens the first reservation row link on the staff reservations list. */
 export async function openFirstReservation(page: Page) {
   await page.goto("/#/staff/reservations", { waitUntil: "networkidle" });
+  await openAllReservations(page);
   const link = page.locator("table a[href*='/staff/reservations/']").first();
   await expect(link).toBeVisible();
   await link.click();
@@ -180,4 +179,13 @@ export async function pickTime(page: Page, label: string, hhmm: string) {
   await dlg.getByRole("listbox", { name: /الساعة/ }).getByRole("option", { name: new RegExp(`^${h12} ${hh < 12 ? "صباحًا" : "مساءً"}`) }).click();
   await dlg.getByRole("listbox", { name: /الدقائق/ }).getByRole("option", { name: String(mm).padStart(2, "0"), exact: true }).click();
   await dlg.getByRole("button", { name: "موافق" }).click();
+}
+
+/** The reservations list OPENS on «يحتاج إجراء» for roles that have a needs list (first view of the list). Specs that test the table ask for the full list with the same one tap a person uses. `go` stays neutral so direct-navigation specs still see the real first view. */
+export async function openAllReservations(page: Page) {
+  await expect(page.getByRole("heading", { name: "الحجوزات", exact: true })).toBeVisible();
+  const all = page.getByTestId("res-quick-all");
+  await expect(all.or(page.locator("table").first()).first()).toBeVisible();   // a role with no needs list opens on the table directly
+  if (await all.count() && (await all.getAttribute("aria-pressed")) !== "true") await all.click();
+  await expect(page.locator("table tbody tr").first().or(page.getByText(/لا توجد حجوزات|لا نتائج/).first())).toBeVisible();
 }

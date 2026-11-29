@@ -1,5 +1,5 @@
 /** Small clarity items (demo build only, not live): an inactive unit is tagged from its is_active value; reservation «فتح» links are named by reservation. */
-import { test, expect } from "./fixtures";
+import { test, expect, openAllReservations } from "./fixtures";
 const RIYADH = "00000000-0000-0000-0000-000000000010";
 const JEDDAH = "00000000-0000-0000-0000-000000000012";
 test("PS1 the inactive tag appears exactly on the cards whose room is inactive, and on no active card", async ({ page, loginAs, go }) => {
@@ -18,7 +18,7 @@ test("PS1 the inactive tag appears exactly on the cards whose room is inactive, 
   await page.screenshot({ path: "/tmp/proof/ps1-rooms.png" });
 });
 test("PS2 each reservation row keeps both links, and the «فتح» link names its reservation", async ({ page, loginAs, go }) => {
-  await loginAs("owner"); await go("/staff/reservations"); await page.waitForTimeout(800);
+  await loginAs("owner"); await go("/staff/reservations"); await openAllReservations(page); await page.waitForTimeout(800);
   const rows = await page.evaluate(() => Array.from(document.querySelectorAll('[data-testid="reservation-row"]')).slice(0, 5).map((tr) => ({ stops: Array.from(tr.querySelectorAll<HTMLAnchorElement>("a")).length, label: Array.from(tr.querySelectorAll("a")).pop()?.getAttribute("aria-label") ?? "", ref: tr.querySelector("a")?.textContent?.trim() ?? "" })));
   expect(rows.length).toBeGreaterThan(0);
   for (const r of rows) { expect(r.stops).toBe(2); expect(r.label).toBe(`فتح الحجز ${r.ref}`); }

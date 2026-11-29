@@ -5,7 +5,7 @@
  * house; finance has no access. Server rules: migration 0025 (tests/sql/keybox_codes_tests.sql); the demo mirrors
  * them (tests/unit/keybox_codes_demo.test.ts).
  */
-import { test, expect, checkOut } from "./fixtures";
+import { test, expect, checkOut, openAllReservations } from "./fixtures";
 
 const unit = (page: import("@playwright/test").Page, room: string) => page.locator(`[data-testid="code-unit"][data-room="${room}"]`);
 
@@ -73,6 +73,7 @@ test.describe("«الرموز» — key-box codes", () => {
   test("C04 a check-out turns the unit red at once — on «الرموز» and in the alert on every page", async ({ page, loginAs, go }) => {
     await loginAs("owner");
     await go("/staff/reservations");
+    await openAllReservations(page);
     await page.locator("select").filter({ has: page.locator('option[value="checked_in"]') }).selectOption("checked_in");
     // a stay with nothing owed, in a unit with a key box (0033, decision 8: no departure with money owed, for anyone)
     const room = "104";

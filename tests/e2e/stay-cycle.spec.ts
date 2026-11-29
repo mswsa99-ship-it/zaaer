@@ -6,12 +6,13 @@
  * inspection), G17 (resources with commitments), G19 (corrections only within their windows), G22 (each step audited
  * with who and when), G27 (the screen shows the server's refusal, never a fake success).
  */
-import { test, expect, financeCell, checkOut, pickTime } from "./fixtures";
+import { test, expect, financeCell, checkOut, pickTime, openAllReservations } from "./fixtures";
+import { openStage } from "./stageHelpers";
 import type { Page } from "@playwright/test";
 
 /** Opens the stay whose unit is `room`, among the reservations of `status`. */
 async function openByRoom(page: Page, go: (p: string) => Promise<void>, room: string, status: string) {
-  await go("/staff/reservations");
+  await go("/staff/reservations"); await openAllReservations(page);
   await page.locator("select").filter({ has: page.locator(`option[value="${status}"]`) }).selectOption(status);
   const row = page.locator("table tbody tr").filter({ has: page.locator("td:nth-child(3)", { hasText: room }) }).first();
   await expect(row).toBeVisible();
@@ -111,7 +112,7 @@ test.describe("the stay cycle (phase 3)", () => {
     await back.locator("textarea").fill("إرجاع التأمين بعد الفحص");
     await back.getByRole("button", { name: "تنفيذ" }).click();
     await expect(back).toBeHidden();
-    await expect.poll(() => financeCell(page, "رصيد التأمين")).toBe(0);
+    await expect.poll(async () => { await openStage(page, "stay", "الوصول والإقامة والمغادرة"); return financeCell(page, "رصيد التأمين"); }).toBe(0);   // the closed stay folds its stage; open it to read
     // the departure invoiced the stay (decision 27): the deposit back was the last thing — the stay closes by itself
     await expect(page.getByTestId("departed")).toContainText("أُغلقت الإقامة");
     await expect(page.getByTestId(/^invoice-INV-/)).toContainText("تلقائية عند المغادرة");

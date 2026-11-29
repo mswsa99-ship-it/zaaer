@@ -1,5 +1,5 @@
 /** Phone header and bottom bar: the header icons are 25% larger than before (16px icon, 48px target, grouped close on the left), a day/night switch is there and remembered, and the five bottom items are equal. */
-import { test, expect } from "./fixtures";
+import { test, expect, openAllReservations } from "./fixtures";
 
 for (const width of [360, 390]) {
   test(`HF1 header icons 20px in 48px targets, with a day/night switch, at ${width}`, async ({ page, loginAs, go }) => {
@@ -59,7 +59,7 @@ test("HF4 the day/night switch changes the theme, says which mode it will switch
 });
 test("HF5 nothing runs off the screen at 195 with the extra header button, and the last row of the reservations page clears the bar at 360", async ({ page, loginAs, go }) => {
   await page.setViewportSize({ width: 195, height: 700 });
-  await loginAs("owner"); await go("/staff/reservations");
+  await loginAs("owner"); await go("/staff/reservations"); await openAllReservations(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.setViewportSize({ width: 360, height: 700 });
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));

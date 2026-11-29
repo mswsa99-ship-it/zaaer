@@ -4,7 +4,7 @@
  * Controls: G21 (no data outside the role), G25 (report and export match definition, filters and permissions — X09),
  * G26 (the usage report removes nothing), G27 (the screen shows the server's refusal).
  */
-import { test, expect, createReservation, pickRange } from "./fixtures";
+import { test, expect, createReservation, pickRange, openAllReservations } from "./fixtures";
 import { readFileSync } from "node:fs";
 import type { Download, Page } from "@playwright/test";
 import { firstSheetRows } from "./helpers/xlsx";
@@ -34,6 +34,7 @@ test.describe("Phase 6 — lists, calendar, log, ledger, reports, staff, usage",
   test("LE01 the reservations list: every filter of the reference, the column picker, a saved view that opens by default", async ({ page, loginAs, go }) => {
     await loginAs("owner");
     await go("/staff/reservations");
+    await openAllReservations(page);
     const total = await matching(page, /الحجوزات المطابقة: (\d+)/);
     expect(total).toBeGreaterThan(0);
     await openMoreIfPhone(page); await page.getByTestId("toggle-advanced").click();
@@ -67,11 +68,13 @@ test.describe("Phase 6 — lists, calendar, log, ledger, reports, staff, usage",
     await page.locator('[title="تسجيل الخروج"]:visible, [aria-label="تسجيل الخروج"]:visible').first().click();
     await loginAs("supervisor");
     await go("/staff/reservations");
+    await openAllReservations(page);
     expect(await page.getByLabel("العروض المحفوظة").locator("option").count()).toBe(1);
     // removing the view archives it: the owner's list no longer offers it
     await page.locator('[title="تسجيل الخروج"]:visible, [aria-label="تسجيل الخروج"]:visible').first().click();
     await loginAs("owner");
     await go("/staff/reservations");
+    await openAllReservations(page);
     await page.getByLabel("حذف العرض المحفوظ").click();
     await page.getByLabel("اضغط مرة أخرى لتأكيد حذف العرض").click();   // FRONT-18: asked once more
     await expect(page.getByLabel("العروض المحفوظة").locator("option")).toHaveCount(1);
@@ -83,6 +86,7 @@ test.describe("Phase 6 — lists, calendar, log, ledger, reports, staff, usage",
     await createReservation(page, "ضيف تصدير أول", "0500110001", { pickRoom: false });
     await createReservation(page, "ضيف تصدير ثانٍ", "0500110002", { pickRoom: false });
     await go("/staff/reservations");
+    await openAllReservations(page);
     await page.getByLabel("المفتوحة فقط").uncheck();
     const total = await matching(page, /الحجوزات المطابقة: (\d+)/);
     expect(total).toBeGreaterThan(25);
@@ -108,6 +112,7 @@ test.describe("Phase 6 — lists, calendar, log, ledger, reports, staff, usage",
   test("LE03 «تقويم الحجوزات»: the units against the days, each stay a bar that opens the booking; the type and floor filters", async ({ page, loginAs, go }) => {
     await loginAs("supervisor");
     await go("/staff/reservations");
+    await openAllReservations(page);
     await page.getByTestId("open-calendar").click();
     await expect(page).toHaveURL(/view=calendar/);
     const cal = page.getByTestId("reservation-calendar");
@@ -297,6 +302,7 @@ test.describe("Phase 6 — lists, calendar, log, ledger, reports, staff, usage",
     // tab A: the supervisor at work
     await loginAs("supervisor");
     await go("/staff/reservations");
+    await openAllReservations(page);
     await expect(page.getByText(/الحجوزات المطابقة|لا حجوزات مطابقة/)).toBeVisible();
     // tab B: the owner ends the supervisor's sessions with a reason
     const owner = await context.newPage();
@@ -321,6 +327,7 @@ test.describe("Phase 6 — lists, calendar, log, ledger, reports, staff, usage",
     await page.getByRole("button", { name: "مشرف الاستقبال" }).click();
     await page.waitForURL(/#\/staff\//);
     await go("/staff/reservations");
+    await openAllReservations(page);
     await expect(page.getByText(/الحجوزات المطابقة|لا حجوزات مطابقة/)).toBeVisible();
     await owner.close();
   });

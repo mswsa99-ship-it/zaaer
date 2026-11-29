@@ -4,7 +4,7 @@
  * Each test is a real flow, not a title check: guest lookup, staff sign-in per role, a list with filter and export,
  * the key-box codes, a booking form with typed input, and right-to-left layout.
  */
-import { test, expect, bookingNext, type DemoRole } from "./fixtures";
+import { test, expect, bookingNext, type DemoRole, openAllReservations } from "./fixtures";
 
 test("the page is right-to-left Arabic and the guest lookup takes a phone and reaches the booking", async ({ page, go }) => {
   await go("/booking/lookup");
@@ -28,6 +28,7 @@ for (const role of ["owner", "supervisor", "finance", "housekeeping"] as DemoRol
 test("the reservations list filters by status, and its export menu opens with both scopes and closes on Escape", async ({ page, loginAs, go }) => {
   await loginAs("supervisor");
   await go("/staff/reservations");
+  await openAllReservations(page);
   await expect(page.locator("table tbody tr").first()).toBeVisible();
   const before = await page.locator("table tbody tr").count();
   await page.locator("select").filter({ has: page.locator('option[value="confirmed"]') }).selectOption("confirmed");

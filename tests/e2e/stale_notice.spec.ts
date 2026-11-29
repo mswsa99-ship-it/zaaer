@@ -1,8 +1,8 @@
 /** A message in the stay card (a refusal, a success) is out of date once something else on the page changes the stay. */
-import { test, expect } from "./fixtures";
+import { test, expect, openAllReservations } from "./fixtures";
 import type { Page } from "@playwright/test";
 async function openByRoom(page: Page, go: (p: string) => Promise<void>, room: string, status: string) {
-  await go("/staff/reservations");
+  await go("/staff/reservations"); await openAllReservations(page);
   await page.locator("select").filter({ has: page.locator(`option[value="${status}"]`) }).selectOption(status);
   const row = page.locator("table tbody tr").filter({ has: page.locator("td:nth-child(3)", { hasText: room }) }).first();
   await expect(row).toBeVisible();

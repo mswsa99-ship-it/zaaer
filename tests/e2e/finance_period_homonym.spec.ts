@@ -7,11 +7,22 @@ import type { Page } from "@playwright/test";
 const RIYADH = "00000000-0000-0000-0000-000000000010", RIYADH_BANK = "00000000-0000-0000-0000-000000000701";
 const JEDDAH = "00000000-0000-0000-0000-000000000012", JEDDAH_BANK = "00000000-0000-0000-0000-000000000703";
 const KEY = "zaaer_demo_store_v9";
+// the demo seed is built relative to today (Riyadh; its vouchers sit 0 to 6 days back), so the FP2 period is relative too:
+// 20 days back through today, which also holds across a month or year boundary (pick() pages back to the month of each day)
+const TODAY = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Riyadh" });
+const addDays = (d: string, n: number) => { const x = new Date(d + "T00:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+const PERIOD_FROM = addDays(TODAY, -20);
 
 async function pick(page: Page, from: string, to: string | null) {
   await page.getByRole("button", { name: /اليوم أو الفترة/ }).first().click();
-  await page.locator(`[data-day="${from}"]:not([disabled])`).click();
-  if (to) await page.locator(`[data-day="${to}"]:not([disabled])`).click();
+  const day = async (d: string) => {
+    const cell = page.locator(`[data-day="${d}"]:not([disabled])`);
+    for (let i = 0; i < 3 && (await cell.count()) === 0; i++) await page.getByRole("button", { name: "الشهر السابق" }).click();
+    for (let i = 0; i < 6 && (await cell.count()) === 0; i++) await page.getByRole("button", { name: "الشهر التالي" }).click();
+    await cell.click();
+  };
+  await day(from);
+  if (to) await day(to);
   await page.getByRole("button", { name: "موافق" }).click();
 }
 const sarNum = (t: string) => Number((t.match(/-?[\d,]+\.\d{2}/)?.[0] ?? "NaN").replace(/,/g, ""));
@@ -69,7 +80,7 @@ for (const width of [390, 1280]) {
       }, KEY);
       await page.reload({ waitUntil: "networkidle" });
       await page.locator('select[aria-label="الفرع النشط"]').first().selectOption({ label: "جميع الفروع" });
-      await pick(page, "2026-11-01", "2026-11-26");
+      await pick(page, PERIOD_FROM, TODAY);
       const cards = page.getByTestId("day-summary").locator("h2");
       await expect(cards.filter({ hasText: "فهد الاستقبال" })).toHaveCount(2);
       const cash = await page.getByTestId("day-summary-cash").allInnerTexts();

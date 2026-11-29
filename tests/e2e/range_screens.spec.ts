@@ -47,15 +47,23 @@ test.describe("period on day summary and POS settlement", () => {
 });
 
 test.describe("centre tab strip", () => {
-  test("RNG4 phone: the open finance tab is inside the visible strip on entry (owner)", async ({ page, loginAs }) => {
+  test("RNG4 phone: the open finance tab is inside the visible area on entry (owner); a scrolling centre strip centres its open tab", async ({ page, loginAs }) => {
     await page.setViewportSize({ width: 390, height: 800 });
     await loginAs("owner");
+    // finance now wraps its tabs in workspaces (approved grouping): the open tab is a sub-tab link that must sit inside the viewport
     for (const path of ["/staff/day-summary", "/staff/accounts", "/staff/ledger"]) {
+      await page.goto(`/#${path}`, { waitUntil: "networkidle" });
+      const tab = page.getByTestId("finance-subtabs").locator('[aria-current="page"]');
+      await expect(tab).toBeVisible();
+      const t = await tab.boundingBox();
+      expect(!!t && t.x >= 0 && t.x + t.width <= 390 + 1).toBe(true);
+    }
+    // the centres that still use the scrolling strip keep the open tab inside it
+    for (const path of ["/staff/platforms", "/staff/followups"]) {
       await page.goto(`/#${path}`, { waitUntil: "networkidle" });
       const strip = page.getByTestId("hub-tabs");
       const tab = strip.locator('[aria-current="page"]');
       await expect(tab).toBeVisible();
-      // the strip centres the open tab after it renders: poll until it has, the bounds must still hold
       await expect.poll(async () => { const s = await strip.boundingBox(); const t = await tab.boundingBox(); return !!s && !!t && t.x >= s.x - 1 && t.x + t.width <= s.x + s.width + 1; }).toBe(true);
     }
     await page.screenshot({ path: "/tmp/proof/rng4-tab-in-view.png" });
@@ -65,11 +73,14 @@ test.describe("centre tab strip", () => {
 test.describe("grouped navigation (Review in Finance, Codes and Reports in Room Service)", () => {
   // readiness: the (lazy) page has rendered its strip before the tab names are read
   const tabNames = async (page: import("@playwright/test").Page) => { await expect(page.getByTestId("hub-tabs").locator("a").first()).toBeVisible(); return (await page.getByTestId("hub-tabs").locator("a").allInnerTexts()).map((t) => t.trim()); };
-  test("RNG6 owner: Finance strip has Review tabs; old deep links still open; Room Service strip has Codes and Reports", async ({ page, loginAs }) => {
+  test("RNG6 owner: Finance workspaces carry Review and the old finance tabs; old deep links still open; Room Service strip has Codes and Reports", async ({ page, loginAs }) => {
     await loginAs("owner");
     await page.goto("/#/staff/day-close", { waitUntil: "networkidle" });
-    expect(await tabNames(page)).toEqual(expect.arrayContaining(["إقفال اليوم", "مطابقة المنصات", "المدفوعات"]));
-    await expect(page.getByTestId("hub-tabs").locator('[aria-current="page"]')).toHaveText(/إقفال اليوم/);
+    const subs = page.getByTestId("finance-subtabs");
+    await expect(subs.getByRole("link", { name: "إقفال اليوم" })).toBeVisible();
+    await expect(subs.locator('[aria-current="page"]')).toHaveText(/إقفال اليوم/);
+    await expect(page.getByTestId("finance-space-collect")).toBeVisible();   // المدفوعات sits in the collect workspace
+    await expect(page.getByTestId("finance-space-review")).toBeVisible();
     await page.goto("/#/staff/codes", { waitUntil: "networkidle" });
     await expect.poll(() => tabNames(page)).toEqual(expect.arrayContaining(["الرموز", "البلاغات"]));   // a hash change keeps the old strip until the lazy page arrives
     await page.goto("/#/staff/tickets", { waitUntil: "networkidle" });
@@ -87,19 +98,23 @@ test.describe("grouped navigation (Review in Finance, Codes and Reports in Room 
   test("RNG8 finance: no platforms tab, no codes tab (as before)", async ({ page, loginAs }) => {
     await loginAs("finance");
     await page.goto("/#/staff/ledger", { waitUntil: "networkidle" });
-    const names = await tabNames(page);
-    expect(names).toEqual(expect.arrayContaining(["دفتر الحركة", "إقفال اليوم"]));
-    expect(names).not.toContain("مطابقة المنصات");
+    const fin = page.getByTestId("finance-workspaces");
+    await expect(fin.getByTestId("finance-subtabs").getByRole("link", { name: "دفتر الحركة" })).toBeVisible();
+    await expect(page.getByTestId("finance-space-eod")).toBeVisible();
+    await expect(fin.getByRole("link", { name: /المنصات|منصات/ })).toHaveCount(0);
     await page.goto("/#/staff/tickets", { waitUntil: "networkidle" });
     await expect(page.getByTestId("hub-tabs").locator('[aria-current="page"]')).toHaveText(/البلاغات/);   // the tickets page is the one showing
     expect(await tabNames(page)).not.toContain("الرموز");
   });
-  test("RNG9 supervisor: Finance strip shows only what the supervisor could open before", async ({ page, loginAs }) => {
+  test("RNG9 supervisor: the Finance workspaces show only what the supervisor could open before; platforms is in the guest centre", async ({ page, loginAs }) => {
     await loginAs("supervisor");
     await page.goto("/#/staff/platforms", { waitUntil: "networkidle" });
-    const names = await tabNames(page);
-    expect(names).toEqual(expect.arrayContaining(["إقفال اليوم", "مطابقة المنصات"]));
-    expect(names).not.toContain("الحسابات"); expect(names).not.toContain("الحركات البنكية");
+    expect(await tabNames(page)).toContain("منصات");
+    await page.goto("/#/staff/day-close", { waitUntil: "networkidle" });
+    const fin = page.getByTestId("finance-workspaces");
+    await expect(fin.getByTestId("finance-subtabs").getByRole("link", { name: "إقفال اليوم" })).toBeVisible();
+    await expect(fin.getByRole("link", { name: /الحسابات|الحركات البنكية/ })).toHaveCount(0);
+    await expect(fin.getByRole("link", { name: /منصات/ })).toHaveCount(0);
   });
 });
 

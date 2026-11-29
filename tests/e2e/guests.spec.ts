@@ -5,12 +5,13 @@
  * covers the whole stay or nothing), G03 (every change audited with who, when and why), G19 (corrections only with a
  * reason), G22 (the owner's review list), G27 (the screen shows the server's refusal, never a fake success).
  */
-import { test, expect, createReservation, financeCell, bookingNext, fillGuest } from "./fixtures";
+import { test, expect, createReservation, financeCell, bookingNext, fillGuest, openAllReservations } from "./fixtures";
 import type { Page } from "@playwright/test";
+import { openStage } from "./stageHelpers";
 
 /** Opens the stay whose unit is `room`, among the reservations of `status`. */
 async function openByRoom(page: Page, go: (p: string) => Promise<void>, room: string, status: string) {
-  await go("/staff/reservations");
+  await go("/staff/reservations"); await openAllReservations(page);
   await page.locator("select").filter({ has: page.locator(`option[value="${status}"]`) }).selectOption(status);
   const row = page.locator("table tbody tr").filter({ has: page.locator("td:nth-child(3)", { hasText: room }) }).first();
   await expect(row).toBeVisible();
@@ -21,7 +22,7 @@ async function openByRoom(page: Page, go: (p: string) => Promise<void>, room: st
 
 /** Opens a booking by its reference through the list's search. */
 async function openByRef(page: Page, go: (p: string) => Promise<void>, ref: string) {
-  await go("/staff/reservations");
+  await go("/staff/reservations"); await openAllReservations(page);
   await page.getByPlaceholder("مرجع / نزيل / جوال").fill(ref);
   const row = page.locator("table tbody tr").filter({ hasText: ref }).first();
   await expect(row).toBeVisible();
@@ -133,7 +134,7 @@ test.describe("guests, platforms and the website (phase 5)", () => {
     await expect(dlg).toBeHidden();
     await expect(page.getByTestId("profile-ban")).toContainText("أضرار متكررة في الوحدة");
     // the list marks the banned guest's bookings
-    await go("/staff/reservations");
+    await go("/staff/reservations"); await openAllReservations(page);
     await page.getByPlaceholder("مرجع / نزيل / جوال").fill("0501110017");
     await expect(page.getByTestId("row-ban").first()).toBeVisible();
   });
@@ -239,7 +240,7 @@ test.describe("guests, platforms and the website (phase 5)", () => {
     await createPlatformReservation(page, { guest: "ضيف آخر", phone: "0509003003", ref: "GRP-E2E", collects: "property" });
     await expect(page.getByText("رقم الحجز في المنصة مستخدم في حجز آخر أو مجموعة أخرى.")).toBeVisible();
     await expect(page).toHaveURL(/#\/staff\/reservations\/new/);
-    await go("/staff/reservations");
+    await go("/staff/reservations"); await openAllReservations(page);
     await page.getByPlaceholder("مرجع / نزيل / جوال").fill("GRP-E2E");
     await expect(page.locator("table tbody tr")).toHaveCount(2);
   });
@@ -277,6 +278,7 @@ test.describe("guests, platforms and the website (phase 5)", () => {
   test("GE06 «ملخص الإقامة»: printed from the booking with the branch's policies; the paper signature is recorded against its text; the guest sees it accepted on their page", async ({ page, loginAs, go }) => {
     await loginAs("supervisor");
     await openByRoom(page, go, "203", "confirmed");                 // تركي المطيري, R-26A0008
+    await openStage(page, "identity", "الحجز والهوية");               // the button lives in the identity group, which folds when finished
     await page.getByTestId("stay-summary-btn").click();
     const dlg = page.getByRole("dialog");
     const text = dlg.getByTestId("stay-summary-text");

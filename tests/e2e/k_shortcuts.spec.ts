@@ -1,10 +1,11 @@
 /** Plan 6.15 (U15): save, search and arrivals from the keyboard alone, plus the page that lists them. */
-import { test, expect } from "./fixtures";
+import { test, expect, openAllReservations } from "./fixtures";
 
 test.describe("keyboard shortcuts (6.15)", () => {
   test("keyboard only: G T arrives at today's arrivals, / focuses search, ? lists the shortcuts, Ctrl+S saves the open form", async ({ page, loginAs, go }) => {
     await loginAs("supervisor");
     await go("/staff/reservations");
+    await openAllReservations(page);
     await page.locator("main").click({ position: { x: 5, y: 5 } });
     await page.keyboard.press("/");
     await expect(page.locator("input:focus")).toHaveCount(1);

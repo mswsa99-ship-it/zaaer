@@ -2,7 +2,7 @@
  * Uses only the reset-per-context demo store. Physical devices are tracked separately.
  * Descriptive names intentionally introduce no new acceptance-library prefix.
  */
-import { test, expect, createReservation, financeCell } from "./fixtures";
+import { test, expect, createReservation, financeCell, openAllReservations } from "./fixtures";
 
 test("cross-browser public reception changes branch and rejects a mismatched booking proof", async ({ page, go, errors }) => {
   await go("/reception");
@@ -68,8 +68,10 @@ test("cross-browser protected screen redirects anonymous users and login survive
   await expect(page).toHaveURL(/#\/login(?:\?|$)/);
   await loginAs("supervisor");
   await go("/staff/reservations");
+  await openAllReservations(page);   // the list opens on «يحتاج إجراء»; this spec is about the table
   await expect(page.locator("table tbody tr").first()).toBeVisible();
   await page.reload({ waitUntil: "networkidle" });
+  await openAllReservations(page);   // a reload opens the list on «يحتاج إجراء» again
   await expect(page.locator("table tbody tr").first()).toBeVisible();
   await page.locator('[title="تسجيل الخروج"]:visible, [aria-label="تسجيل الخروج"]:visible').first().click();
   await expect(page).toHaveURL(/#\/login(?:\?|$)/);

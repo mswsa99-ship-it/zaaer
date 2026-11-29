@@ -1,8 +1,9 @@
 /** The reservation page groups its existing sections under the stages the progress strip names: a finished stage folds, the unfinished one stays open with its next step; nothing moves out of its gate. */
-import { test, expect } from "./fixtures";
+import { test, expect, openAllReservations } from "./fixtures";
+const SHOT_DIR = process.env.E2E_SHOT_DIR ?? "test-results/screens"; // CI has no /downloads folder
 for (const role of ["owner", "supervisor"] as const) {
   test(`RS1 ${role}: stage headings appear in order and every old section anchor is still there`, async ({ page, loginAs, go }) => {
-    await loginAs(role); await go("/staff/reservations");
+    await loginAs(role); await go("/staff/reservations"); await openAllReservations(page);
     await page.locator("select").filter({ has: page.locator('option[value="confirmed"]') }).selectOption("confirmed");
     await page.locator("table tbody tr").first().getByRole("link", { name: "فتح" }).click();
     await page.waitForURL(/#\/staff\/reservations\/[0-9a-f-]+/);
@@ -21,7 +22,7 @@ for (const role of ["owner", "supervisor"] as const) {
 }
 
 async function openFirst(page: import("@playwright/test").Page, go: (p: string) => Promise<void>, status: string) {
-  await go("/staff/reservations");
+  await go("/staff/reservations"); await openAllReservations(page);
   await page.locator("select").filter({ has: page.locator(`option[value="${status}"]`) }).selectOption(status);
   await page.locator("table tbody tr").first().getByRole("link", { name: "فتح" }).click();
   await page.waitForURL(/#\/staff\/reservations\/[0-9a-f-]+/);
@@ -43,7 +44,7 @@ test("RS2 the demo checked-in stay has a guest whose data is not complete: the i
   await expect(strip).toContainText("ناقصة");
   await expect(body.getByText(/الحالة:/).first()).toBeVisible();
   await expect(page.locator("#res-stay")).toBeVisible();
-  await page.screenshot({ path: "/downloads/reservation-identity-missing-open.png" });
+  await page.screenshot({ path: `${SHOT_DIR}/reservation-identity-missing-open.png` });
 });
 test("RS3 a confirmed stay with no unit keeps the group of its next step open and the strip jump opens a folded group", async ({ page, loginAs, go }) => {
   await loginAs("owner"); await openFirst(page, go, "confirmed");
@@ -61,7 +62,7 @@ test("RS4 a role that does not see money: the money stage is never called comple
   await expect(pay).toHaveAttribute("data-done", "0");
   await expect(pay).not.toContainText("مكتمل");
   await expect(pay).toContainText("الصلاحية المالية");
-  await page.screenshot({ path: "/downloads/reservation-nomoney-payment-open.png" });
+  await page.screenshot({ path: `${SHOT_DIR}/reservation-nomoney-payment-open.png` });
   // the guest rows are not readable for this role: an empty list is not "guest not entered", so no missing-guest warning is invented
   await expect(page.getByTestId("missing-guest")).toHaveCount(0);
   await expect(page.getByTestId("res-stage-identity")).toHaveAttribute("data-done", "0");

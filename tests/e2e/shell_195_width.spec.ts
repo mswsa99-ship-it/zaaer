@@ -1,5 +1,5 @@
 /** 195px (400% zoom): the staff pages whose tab strips, filters and detail grid used to push the page wider than the screen, and a date range that no longer splits inside a date. Demo data only. */
-import { test, expect } from "./fixtures";
+import { test, expect, openAllReservations } from "./fixtures";
 
 for (const [name, path] of [["housekeeping", "/staff/housekeeping"], ["rooms", "/staff/rooms"], ["reservations list", "/staff/reservations"]] as const) {
   test(`SW1 195px ${name}: the page is not wider than the screen`, async ({ page, loginAs, go }) => {
@@ -14,7 +14,7 @@ async function openMoreIfPhone(page: import("@playwright/test").Page) { const t 
 
 test("SW2 195px reservation detail is not wider than the screen", async ({ page, loginAs, go }) => {
   await page.setViewportSize({ width: 195, height: 700 });
-  await loginAs("supervisor"); await go("/staff/reservations");
+  await loginAs("supervisor"); await go("/staff/reservations"); await openAllReservations(page);
   await page.locator("a.font-mono").first().click();
   await page.getByText("النزلاء ومطابقة الهوية").first().waitFor();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(195);
@@ -22,7 +22,7 @@ test("SW2 195px reservation detail is not wider than the screen", async ({ page,
 
 test("SW3 390px: a chosen period breaks only at the arrow, never inside a date", async ({ page, loginAs, go }) => {
   await page.setViewportSize({ width: 390, height: 800 });
-  await loginAs("supervisor"); await go("/staff/reservations");
+  await loginAs("supervisor"); await go("/staff/reservations"); await openAllReservations(page);
   await openMoreIfPhone(page); await page.getByTestId("toggle-advanced").click();
   const picker = page.getByTestId("date-range-picker").first();
   await picker.getByRole("button").first().click();
@@ -37,7 +37,7 @@ test("SW3 390px: a chosen period breaks only at the arrow, never inside a date",
 
 test("SW4 195px reservation detail: each money figure in the summary stays on one line", async ({ page, loginAs, go }) => {
   await page.setViewportSize({ width: 195, height: 700 });
-  await loginAs("supervisor"); await go("/staff/reservations");
+  await loginAs("supervisor"); await go("/staff/reservations"); await openAllReservations(page);
   await page.locator("a.font-mono").first().click();
   await page.getByText("النزلاء ومطابقة الهوية").first().waitFor();
   const amounts = page.locator("p.whitespace-nowrap", { hasText: "ر.س" });

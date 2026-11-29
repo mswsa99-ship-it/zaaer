@@ -5,7 +5,7 @@
  * deposit is a separate balance — SR01), G12 (refunds capped at what was received; cancel never refunds — SR03),
  * G22 (operations are audited — SR01).
  */
-import { test, expect, createReservation, financeCell, parseSar, bookingNext, fillGuest, pickTime } from "./fixtures";
+import { test, expect, createReservation, financeCell, parseSar, bookingNext, fillGuest, pickTime, openAllReservations } from "./fixtures";
 
 test.describe("staff reservation lifecycle", () => {
   test("SR01 create → deposit → partial payment stays 'دفع جزئي' → extension is audited", async ({ page, loginAs }) => {
@@ -111,6 +111,7 @@ test.describe("staff reservation lifecycle", () => {
     await page.goto("/#/staff/reservations", { waitUntil: "networkidle" });
     // Hash navigation can settle before React replaces the finance landing table.
     await expect(page.getByRole("heading", { name: "الحجوزات", exact: true })).toBeVisible();
+    await openAllReservations(page);   // the list opens on «يحتاج إجراء»; this spec is about the table
     await expect(page.locator("table tbody tr").first()).toBeVisible();
     const rows = page.locator("table tbody tr");
     const n = await rows.count();

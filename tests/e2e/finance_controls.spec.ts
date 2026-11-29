@@ -7,12 +7,13 @@
  *      prefilled amount. 4.4: the counter writes what was actually counted before seeing the system's figure; the
  *      system's figures appear in the review before sending and stay visible after it.
  */
-import { test, expect } from "./fixtures";
+import { test, expect, openAllReservations } from "./fixtures";
 import type { Page } from "@playwright/test";
 
 /** Opens the stay whose unit is `room`, among the reservations of `status` (same helper as stay-cycle.spec). */
 async function openByRoom(page: Page, go: (p: string) => Promise<void>, room: string, status: string) {
   await go("/staff/reservations");
+  await openAllReservations(page);
   await page.locator("select").filter({ has: page.locator(`option[value="${status}"]`) }).selectOption(status);
   const row = page.locator("table tbody tr").filter({ has: page.locator("td:nth-child(3)", { hasText: room }) }).first();
   await expect(row).toBeVisible();

@@ -1,8 +1,8 @@
 /** What the screen offers follows what the server allows, and the assistant says what it is: read-only. */
-import { test, expect } from "./fixtures";
+import { test, expect, openAllReservations } from "./fixtures";
 import type { Page } from "@playwright/test";
 async function openR0006(page: Page, go: (p: string) => Promise<void>) {
-  await go("/staff/reservations");
+  await go("/staff/reservations"); await openAllReservations(page);
   const row = page.locator("table tbody tr").filter({ hasText: "R-26A0006" }).first();
   await expect(row).toBeVisible(); await row.getByRole("link", { name: "فتح" }).click();
   await page.waitForURL(/#\/staff\/reservations\/[0-9a-f-]+/);

@@ -6,12 +6,13 @@
  * never changed silently: a version kept, a correction linked to its original), G22 (who, when and why, in the owner's
  * list), G27 (the screen shows the server's refusal, never a fake success).
  */
-import { test, expect, parseSar } from "./fixtures";
+import { test, expect, parseSar, openAllReservations } from "./fixtures";
 import type { Locator, Page } from "@playwright/test";
 
 /** Opens the stay whose unit is `room`, among the reservations of `status`. */
 async function openByRoom(page: Page, go: (p: string) => Promise<void>, room: string, status: string) {
   await go("/staff/reservations");
+  await openAllReservations(page);
   await page.locator("select").filter({ has: page.locator(`option[value="${status}"]`) }).selectOption(status);
   const row = page.locator("table tbody tr").filter({ has: page.locator("td:nth-child(3)", { hasText: room }) }).first();
   await expect(row).toBeVisible();

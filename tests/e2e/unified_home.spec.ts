@@ -1,5 +1,6 @@
 /** Unified home: the role's «ينتظرك الآن» board sits on the units page; the old operations-centre route still shows the full page. */
 import { test, expect } from "./fixtures";
+const SHOT_DIR = process.env.E2E_SHOT_DIR ?? "test-results/screens"; // CI has no /downloads folder
 for (const role of ["owner", "manager", "supervisor", "finance", "housekeeping"] as const) {
   test(`UH1 ${role}: the units page carries the role's board, the units board stays, /staff/dashboard is the full page`, async ({ page, loginAs, go }) => {
     await loginAs(role); await go("/staff/rooms");
@@ -61,5 +62,5 @@ test("UH7 an old reading shows a visible caveat on the compact alerts, and the f
   await expect(page.getByTestId("briefing-compact-more")).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByTestId("briefing-compact").scrollIntoViewIfNeeded();
-  await page.screenshot({ path: "/downloads/home-briefing-stale-390.png" });
+  await page.screenshot({ path: `${SHOT_DIR}/home-briefing-stale-390.png` });
 });

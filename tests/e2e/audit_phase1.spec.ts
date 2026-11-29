@@ -2,7 +2,7 @@
  * The review of 31 October, Phase 1 as the owner decided it: the screens of the front desk and the money rules
  * (0053–0054). The server rules themselves are in tests/sql/audit_phase1_tests.sql (QF*, QM*).
  */
-import { test, expect } from "./fixtures";
+import { test, expect, openAllReservations } from "./fixtures";
 
 test("QF09 a cancelled booking's guest page says so plainly — no steps, no amounts, no registration", async ({ page, go }) => {
   await page.evaluate(() => { try { for (const k of Object.keys(sessionStorage)) if (k === "guest_phone_session" || k.startsWith("guest_phone_session:")) sessionStorage.removeItem(k); } catch { /* storage blocked */ } }).catch(() => undefined);
@@ -23,6 +23,7 @@ test("QF09 a cancelled booking's guest page says so plainly — no steps, no amo
 test("QF10 «تسجيل المغادرة» asks first, and cancelling leaves the guest in house", async ({ page, loginAs, go }) => {
   await loginAs("supervisor");
   await go("/staff/reservations");
+  await openAllReservations(page);
   await page.locator("select").filter({ has: page.locator('option[value="checked_in"]') }).selectOption("checked_in");
   await page.locator("table tbody tr").first().getByRole("link", { name: "فتح" }).click();
   await page.waitForURL(/#\/staff\/reservations\/[0-9a-f-]+/);
@@ -38,6 +39,7 @@ test("QF10 «تسجيل المغادرة» asks first, and cancelling leaves the
 test("QM09 a refund starts from the payment it returns: its method by default, the amount typed, another method asks why", async ({ page, loginAs, go }) => {
   await loginAs("owner");
   await go("/staff/reservations");
+  await openAllReservations(page);
   await page.locator("select").filter({ has: page.locator('option[value="checked_in"]') }).selectOption("checked_in");
   const rows = page.locator("table tbody tr");
   await expect(rows.first()).toBeVisible();
@@ -64,6 +66,7 @@ test("QM09 a refund starts from the payment it returns: its method by default, t
       await dlg.getByRole("button", { name: "إلغاء" }).click();
     } else {
       await go("/staff/reservations");
+      await openAllReservations(page);
       await page.locator("select").filter({ has: page.locator('option[value="checked_in"]') }).selectOption("checked_in");
     }
   }

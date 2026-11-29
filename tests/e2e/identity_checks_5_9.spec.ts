@@ -1,8 +1,9 @@
-import { test, expect } from "./fixtures";
+import { test, expect, openAllReservations } from "./fixtures";
 
 test("identity checksum warning stays advisory and original document matching stays required", async ({ page, loginAs, go, errors }, testInfo) => {
   await loginAs("supervisor");
   await go("/staff/reservations");
+  await openAllReservations(page);
   await page.getByPlaceholder("مرجع / نزيل / جوال").fill("HMABC123");
   await page.locator("table tbody tr").filter({ hasText: "HMABC123" }).getByRole("link", { name: "فتح" }).click();
   await page.getByTestId(/^office-enter-/).first().click();

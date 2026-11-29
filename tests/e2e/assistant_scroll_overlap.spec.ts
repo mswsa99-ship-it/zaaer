@@ -21,7 +21,10 @@ test("assistant button shrinks while scrolling and its residual cover at the bot
     requestAnimationFrame(step);
   });
   await expect(fab).toHaveAttribute("data-collapsed", "true", { timeout: 5_000 });
-  const midBox = (await fab.boundingBox())!;
+  // the shrink is a 200ms CSS transition that starts when data-collapsed appears: sample the box until it has finished shrinking
+  // (the settle timer restores the button after 700ms without scroll), instead of reading it on the very first frame.
+  let midBox = (await fab.boundingBox())!;
+  await expect.poll(async () => { midBox = (await fab.boundingBox()) ?? midBox; return midBox.width * midBox.height; }, { timeout: 1_500, intervals: [25] }).toBeLessThan(fullBox.width * fullBox.height * 0.6);
   await page.screenshot({ path: testInfo.outputPath("fab-mid-scroll-collapsed.png") });
 
   // Let the scroll settle at the very bottom, then measure what the shrunk button still covers.

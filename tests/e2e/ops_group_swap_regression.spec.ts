@@ -2,11 +2,12 @@
  * Ops regression (tests only, demo store): group units are independent, and the unit swap keeps the price of a
  * resident stay and refuses a swap on the checkout day. Demo logic, not server behavior.
  */
-import { test, expect, bookingNext, fillGuest, checkOut } from "./fixtures";
+import { test, expect, bookingNext, fillGuest, checkOut, openAllReservations } from "./fixtures";
+import { openStage } from "./stageHelpers";
 import type { Page } from "@playwright/test";
 
 async function openSwap(page: Page, go: (p: string) => Promise<void>, ref: string) {
-  await go("/staff/reservations");
+  await go("/staff/reservations"); await openAllReservations(page);
   await page.locator("tbody tr", { hasText: ref }).getByRole("link").first().click();
   await page.getByRole("button", { name: "الإقامة", exact: true }).click();
   await page.getByRole("button", { name: "تبديل الوحدة" }).click();
@@ -34,6 +35,7 @@ test("OPS-SW2 resident swap keeps the price: total, paid and remaining are uncha
   const amounts = page.getByTestId("stay-amounts");
   await expect(amounts).toContainText("750.00");
   await expect(amounts).toContainText("0.00");
+  await openStage(page, "payment", "الحجز: السداد والوحدة");   // the finished payment and unit stage folds; the unit is inside it
   await expect(page.getByText("وحدة 205")).toBeVisible();
 });
 
@@ -78,10 +80,12 @@ test("OPS-GR1 group of two units: each unit checks in and out on its own; the ot
   await expect(rows.filter({ hasText: "مؤكد" })).toHaveCount(1);
   await expect(panel.locator("tfoot")).toContainText((2 * parseFloat(due)).toFixed(2));
   // the other unit is untouched: still waits for a unit and its own checks
+  await openStage(page, "identity", "الحجز والهوية");   // the finished identity stage folds; the group table (GroupPanel) is inside it
   await panel.getByRole("link").click();
   await expect(page.locator("main")).toContainText("الخطوة التالية: تخصيص وحدة");
   await expect(page.getByTestId("arrival")).toContainText("لم تُعتمد مطابقة الهوية لجميع النزلاء");
   // check the first unit out: it leaves, the other stays confirmed
+  await openStage(page, "identity", "الحجز والهوية");   // the finished identity stage folds; the group table (GroupPanel) is inside it
   await panel.getByRole("link").click();
   await checkOut(page);
   await expect(rows.filter({ hasText: "غادر" })).toHaveCount(1);

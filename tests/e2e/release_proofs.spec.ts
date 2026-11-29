@@ -1,5 +1,5 @@
 /** Release proofs (invented demo data only): nights 1..30 both ways, a 376px modal, a two-branch export download. */
-import { test, expect, fillGuest } from "./fixtures";
+import { test, expect, fillGuest, openAllReservations } from "./fixtures";
 import * as fs from "node:fs";
 
 // phones: the secondary list controls sit behind «خيارات العرض»
@@ -114,13 +114,29 @@ test("ALLDASH owner operations centre offers «جميع الفروع» (390px) a
 
 test("STAYON the reservations «مقيم في يوم» filter uses the day picker (one day + OK), not a raw date box", async ({ page, loginAs, go }) => {
   await loginAs("owner");
-  await go("/staff/reservations");
+  await go("/staff/reservations"); await openAllReservations(page);
   await openMoreIfPhone(page); await page.getByTestId("toggle-advanced").click();
   await expect(page.locator('input[type="date"]')).toHaveCount(0);
   const picker = page.getByRole("button", { name: "مقيم في يوم" });
   await picker.click();
-  const today = new Date().toISOString().slice(0, 10);
+  // property-local day: the picker renders Asia/Riyadh days (todayISO), so a UTC date mismatches 00:00-03:00 Riyadh
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Riyadh" });
   await page.locator(`button[data-day="${today}"]`).click();
+  await page.getByRole("button", { name: "موافق" }).click();
+  await expect(page.getByText(/مقيم في يوم/).first()).toBeVisible();
+});
+
+test("STAYON day picker at the Riyadh month boundary (00:30 on the 1st, UTC still the previous month)", async ({ page, loginAs, go }) => {
+  await page.clock.install({ time: new Date("2026-12-01T00:30:00+03:00") });
+  await loginAs("owner");
+  await go("/staff/reservations");
+  await openMoreIfPhone(page); await page.getByTestId("toggle-advanced").click();
+  await expect(page.locator('input[type="date"]')).toHaveCount(0);
+  await page.getByRole("button", { name: "مقيم في يوم" }).click();
+  // the installed instant in the property's zone (test-side Date is not mocked; the page clock is)
+  const riyadhDay = new Date("2026-12-01T00:30:00+03:00").toLocaleDateString("en-CA", { timeZone: "Asia/Riyadh" });
+  expect(riyadhDay).toBe("2026-12-01");
+  await page.locator(`button[data-day="${riyadhDay}"]`).click();
   await page.getByRole("button", { name: "موافق" }).click();
   await expect(page.getByText(/مقيم في يوم/).first()).toBeVisible();
 });
@@ -219,6 +235,7 @@ test("MOBRES at 390px the reservations list is cards, not a 1084px table (no hor
   await page.setViewportSize({ width: 390, height: 844 });
   await loginAs("owner");
   await page.goto("/#/staff/reservations", { waitUntil: "networkidle" });
+  await openAllReservations(page);   // the list opens on «يحتاج إجراء»; this spec is about the table
   await expect(page.getByTestId("reservation-row").first()).toBeVisible();
   const measure = () => page.getByTestId("reservations-table").evaluate((el) => ({ table: (el.parentElement as HTMLElement).scrollWidth, page: document.documentElement.scrollWidth, view: document.documentElement.clientWidth, wide: Array.from(el.querySelectorAll("*")).filter((n) => (n.getBoundingClientRect().right > document.documentElement.clientWidth + 1 || n.getBoundingClientRect().left < -1)).map((n) => n.tagName + "." + String(n.className).slice(0, 30)).slice(0, 5) }));
   await expect.poll(async () => (await measure()).wide, { timeout: 8000 }).toEqual([]);

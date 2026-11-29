@@ -4,7 +4,7 @@
  * HD-UI2/UI3 feed the history tab SYNTHETIC audit rows through the demo store: one row as the server returns it WITH
  * the before/after (grant present) and one WITHOUT (grant absent: only the reason). Not a live backend.
  */
-import { test, expect } from "./fixtures";
+import { test, expect, openAllReservations } from "./fixtures";
 import type { Page } from "@playwright/test";
 
 test("HD-UI1 the owner's individual-permission draft offers the history-details sensitive action", async ({ page, loginAs }) => {
@@ -22,6 +22,7 @@ test("HD-UI1 the owner's individual-permission draft offers the history-details 
 async function openHistory(page: Page, loginAs: (r: "manager") => Promise<void>, details: Record<string, unknown>) {
   await loginAs("manager");
   await page.goto("/#/staff/reservations", { waitUntil: "networkidle" });
+  await openAllReservations(page);
   const href = await page.locator("a[href*='/staff/reservations/']:not([href$='/new'])").first().getAttribute("href");
   const id = href!.split("/").pop()!;
   await page.evaluate(([rid, d]) => {

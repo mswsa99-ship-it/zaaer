@@ -1,5 +1,5 @@
 /** «جميع الفروع» rows say their branch; filter labels have a 44px tap area at 390 (demo build, synthetic data, not live). */
-import { test, expect } from "./fixtures";
+import { test, expect, openAllReservations } from "./fixtures";
 test.describe("branch labels and filter targets (390px)", () => {
   test.beforeEach(async ({ page }) => { await page.setViewportSize({ width: 390, height: 844 }); });
   async function all(page: import("@playwright/test").Page) {
@@ -37,7 +37,7 @@ test.describe("branch labels and filter targets (390px)", () => {
   });
   for (const [name, path] of [["reservations", "/staff/reservations"], ["reports", "/admin/reports"], ["admin rooms", "/admin/rooms"], ["admin services", "/admin/services"]] as const) {
     test(`BL3 ${name}: filter checkbox labels are 44px tall`, async ({ page, loginAs, go }) => {
-      await loginAs("owner"); await go(path); await page.waitForTimeout(1000);
+      await loginAs("owner"); await go(path); if (path === "/staff/reservations") await openAllReservations(page); await page.waitForTimeout(1000);
       const hs = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLInputElement>("input[type=checkbox]")).map((c) => Math.round((c.closest("label") ?? c).getBoundingClientRect().height)));
       expect(hs.length).toBeGreaterThan(0);
       await page.locator("input[type=checkbox]").first().scrollIntoViewIfNeeded(); await page.screenshot({ path: `/tmp/proof/bl3-${name.replace(" ", "-")}-390.png` });
