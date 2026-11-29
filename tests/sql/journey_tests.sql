@@ -202,6 +202,50 @@ select tj_record('CX02 the next guest arrives in the room today: no night more, 
   and fn_checkout_offer(tj_id('resB'))->'hours'->>'until_limit' = '15:00' and (fn_checkout_offer(tj_id('resB'))->'hours'->>'next_guest')::boolean,
   fn_checkout_offer(tj_id('resB'))::text);
 
+-- ---------------------------------------------------------------- CX02b (0158 candidate, local-only): the offer hides a stop-sold night
+-- Positive control: the same stay offers the night (CX01). Attack: a stop-sell row on the night that starts at the stay's check-out day (the extension night) turns night.available off. Clearing it turns it back on. Seeded as the table owner (no staff identity, as in the guest journey).
+do $$ declare r reservations%rowtype; a boolean; b boolean; c boolean; rid uuid;
+begin
+  select * into r from reservations where id = tj_id('resA');
+  a := (fn_checkout_offer(r.id)->'night'->>'available')::boolean;
+  insert into rate_restrictions(organization_id, branch_id, category_id, night, stop_sell) values (r.organization_id, r.branch_id, r.room_category_id, r.check_out, true) returning id into rid;
+  b := (fn_checkout_offer(r.id)->'night'->>'available')::boolean;
+  delete from rate_restrictions where id = rid;
+  c := (fn_checkout_offer(r.id)->'night'->>'available')::boolean;
+  perform tj_record('CX02b a stop-sold extension night (the night starting on the check-out day) is not offered (offered before, hidden while stop-sold, offered again once cleared)', a and not b and c, a::text || b::text || c::text);
+exception when others then perform tj_record('CX02b a stop-sold extension night (the night starting on the check-out day) is not offered', false, sqlerrm);
+end $$;
+
+-- ---------------------------------------------------------------- CX02c (0158 candidate, local-only): the guest's "a night more" choice with a stop-sold extension night
+-- Each probe runs in a sub-block that is rolled back, so later checks see the stay as before. Seeded as the table owner (the guest path has no staff identity).
+do $$ declare r reservations%rowtype; rid uuid; co0 date; pos_ok boolean := false; pos_co date; neg_err text; neg_co date; neg_reqs int; neg_nights int; nights0 int; e3 text;
+begin
+  select * into r from reservations where id = tj_id('resA'); co0 := r.check_out;
+  select count(*) into nights0 from reservation_nights where reservation_id = r.id and status = 'active';
+  -- positive control: no stop sell, the choice extends the stay by one night
+  begin
+    perform fn_checkout_choose(r.id, 'night', null, 'page');
+    select check_out into pos_co from reservations where id = r.id; pos_ok := pos_co = co0 + 1;
+    raise exception 'rollback_probe';
+  exception when others then if sqlerrm <> 'rollback_probe' then pos_ok := false; pos_co := null; end if; end;
+  -- negative: the extension night is stop-sold: refused, nothing written
+  insert into rate_restrictions(organization_id, branch_id, category_id, night, stop_sell) values (r.organization_id, r.branch_id, r.room_category_id, r.check_out, true) returning id into rid;
+  begin
+    perform fn_checkout_choose(r.id, 'night', null, 'page'); neg_err := 'NO ERROR';
+  exception when others then neg_err := sqlerrm; end;
+  select check_out into neg_co from reservations where id = r.id;
+  select count(*) into neg_reqs from stay_extension_requests where reservation_id = r.id;
+  select count(*) into neg_nights from reservation_nights where reservation_id = r.id and status = 'active';
+  -- layer two: the internal amend itself (what the choice calls) refuses the night even when the offer is bypassed
+  begin perform fn_amend_stay_internal(r.id, r.check_out + 1, 'keep_rate', 'ليلة إضافية بطلب النزيل', false); e3 := 'NO ERROR'; exception when others then e3 := sqlerrm; end;
+  delete from rate_restrictions where id = rid;
+  perform tj_record('CX02c positive control: with no stop sell the guest''s night-more choice extends the stay by one night', pos_ok, coalesce(pos_co::text, 'error'));
+  perform tj_record('CX02c a stop-sold extension night: the guest''s night-more choice is refused, the stay, its nights and its extension requests are unchanged (the internal amend alone refuses it too)',
+    neg_err like 'VALIDATION: night_unavailable%' and neg_co = co0 and neg_nights = nights0 and e3 like 'VALIDATION: restriction_stop_sell%'
+    and neg_reqs = (select count(*) from stay_extension_requests where reservation_id = r.id), neg_err || ' | ' || e3 || ' | ' || neg_co::text || ' ' || co0::text);
+exception when others then perform tj_record('CX02c guest night-more choice with a stop-sold night', false, sqlerrm);
+end $$;
+
 -- ---------------------------------------------------------------- JM02–JM04 the 10 o'clock message
 do $$ declare t1 jsonb; t2 jsonb; m journey_messages%rowtype; cv conversations%rowtype; mb journey_messages%rowtype; begin
   t1 := tj_tick(tj_id('b'), tj_at(tj_id('b'), '09:59'));
