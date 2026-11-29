@@ -135,7 +135,21 @@ begin
   -- fn_guest_submit with a guest id that belongs to another reservation (foreign hotel, same-hotel decoy): refused, nothing changes
   select g.id into fg from reservation_guests g where g.reservation_id=fo.rid and g.is_primary;
   select g.id into dg from reservation_guests g where g.reservation_id=f.drid and g.is_primary;
-  pay := jsonb_build_object('full_name','Aaaa Bbbb Cccc','identity_type','national_id','identity_number','1000000001','nationality','SA','birth_date','1990-01-01','consent','true','phone','0551234567','ack_hash','gm-submit-hash');
+  pay := jsonb_build_object('full_name','Gm Guest Name','identity_type','national_id','identity_number','1000000001','nationality','SA','birth_date','1990-01-01','consent','true','phone','0551234567','ack_hash','gm-submit-hash');
+  -- OWN-POSITIVE for fn_guest_submit (added): the token's own primary guest id with the same valid payload must succeed, so the two refusals below
+  -- are proven to reach the guest-ownership guard and not a payload validator; only the own reservation changes
+  perform set_config('gm.og', (select g.id::text from reservation_guests g where g.reservation_id=f.rid and g.is_primary), true);
+  perform set_config('gm.aud_other_before', (select count(*)::text from audit_events a where a.organization_id is distinct from f.org), true);
+  b := pg_temp.snap(); res := pg_temp.try(format('select fn_guest_submit(%L, %L::uuid, %L::jsonb)::text', f.tok, current_setting('gm.og')::uuid, pay || jsonb_build_object('ack_hash', substr(pg_temp.try(format('select fn_guest_stay_summary(%L)->>''hash''',f.tok), f.slug),4))), f.slug); a := pg_temp.snap();
+  perform pg_temp.chk(f.h||'/submit: own guest id with own token succeeds (got: '||left(res,40)||')', left(res,3)='ok:');
+  -- the only change outside the fixture reservations is audit_events, and every new audit row belongs to the own organisation
+  perform pg_temp.chk(f.h||'/submit: own-positive changed no reservation but the own and wrote audit only (tables outside: '||coalesce((select string_agg(k,',') from jsonb_object_keys(a->'_all_other_public_rows') k where a->'_all_other_public_rows'->k is distinct from b->'_all_other_public_rows'->k),'none')||')',
+    (select coalesce(array_agg(k order by k),'{}') from jsonb_object_keys(a->'_all_other_public_rows') k where a->'_all_other_public_rows'->k is distinct from b->'_all_other_public_rows'->k) = array['audit_events']
+    and (select array_agg(k order by k) from jsonb_object_keys(a) k where a->k is distinct from b->k) <@ array['_all_other_public_rows', f.rid::text]
+    and not exists (select 1 from jsonb_object_keys(a) k where k not in ('_all_other_public_rows', f.rid::text) and a->k is distinct from b->k));
+  perform pg_temp.chk(f.h||'/submit: own-positive wrote an audit row for the own guest id in the own organisation and none in any other organisation',
+    exists (select 1 from audit_events x where x.entity_id=current_setting('gm.og')::uuid and x.organization_id=f.org)
+    and (select count(*) from audit_events a2 where a2.organization_id is distinct from f.org)::text = current_setting('gm.aud_other_before'));
   foreach sc in array array['foreign-hotel-guest','same-hotel-decoy-guest'] loop
    b := pg_temp.snap(); res := pg_temp.try(format('select fn_guest_submit(%L, %L::uuid, %L::jsonb)::text', f.tok, case when sc like 'foreign%' then fg else dg end, pay), f.slug); a := pg_temp.snap();
    perform pg_temp.chk(f.h||'/submit: '||sc||' id with own token -> GUEST_NOT_FOUND (got: '||left(res,40)||')', res='GUEST_NOT_FOUND');
