@@ -384,6 +384,18 @@
     },
     "permission_page_map": {
       "scope": "platform"
+    },
+    "platform_activity_inventory": {
+      "scope": "platform",
+      "note": "48h inactivity alert: recorded writer-class inventory of org-scoped activity columns; operator-only bookkeeping, no tenant data"
+    },
+    "platform_activity_snapshots": {
+      "scope": "platform",
+      "note": "48h inactivity alert: per-organization activity maxima and verdict snapshots; operator-only bookkeeping, no tenant row content"
+    },
+    "platform_activity_meta": {
+      "scope": "platform",
+      "note": "48h inactivity alert: refresh-throttle singleton; operator-only bookkeeping"
     }
   }
 }

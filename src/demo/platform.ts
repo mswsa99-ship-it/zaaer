@@ -5,11 +5,20 @@ export function platformRpcs(c:Context){
  const {T,uid,user,owner,emit}=c;
  const operator=()=>T('platform_operators').find(o=>o.auth_user_id===user()&&o.is_active)?.auth_user_id??null;
  const requireOperator=()=>{const id=operator();if(!id)throw new Error('FORBIDDEN: platform operator required');return id;};
+  // Demo mirror of the 0165 alert fields (derived from the demo audit log; null = unknown, never "no alert").
+ const demoActivity=(o:Row)=>{
+  if(o.exited_at)return{inactive_48h:false,inactivity_reason:'hotel_exited',activity_coverage:'complete',last_activity_at:null,activity_refresh_ok:true};
+  const acts=T('audit_events').filter(a=>a.organization_id===o.id&&a.actor_id).map(a=>String(a.created_at)).sort();
+  const last=acts.length?acts[acts.length-1]:null;
+  if(!last)return{inactive_48h:null,inactivity_reason:'no_snapshot_yet',activity_coverage:'unknown',last_activity_at:null,activity_refresh_ok:true};
+  const recent=Date.now()-new Date(last).getTime()<48*3600e3;
+  return{inactive_48h:!recent,inactivity_reason:recent?'staff_activity_within_48h':'no_staff_login_action_or_data_for_48h',activity_coverage:'complete',last_activity_at:last,activity_refresh_ok:true};
+ };
  const event=(org:string,action:string,reason?:string,details:Row={})=>{T('platform_events').push({id:uid(),actor_user_id:user(),organization_id:org,action,reason,details,created_at:new Date().toISOString()});emit('platform_events');};
  const requireOwner=()=>{const o=owner();if(o?.role!=='owner')throw new Error('FORBIDDEN: hotel owner required');return o;};
  return {
   fn_platform_operator_id:()=>operator(),
-  fn_platform_hotels:()=>{requireOperator();return T('organizations').map(o=>({id:o.id,name_ar:o.name_ar,slug:o.guest_slug??o.id,status:o.platform_status??'active',branches:T('branches').filter(b=>b.organization_id===o.id).length,pending_owner_id:T('staff_profiles').find(s=>s.organization_id===o.id&&s.role==='owner'&&s.is_active&&!s.auth_user_id)?.id??null,owner_invited:T('staff_profiles').some(s=>s.organization_id===o.id&&s.role==='owner'&&!!s.auth_user_id)}));},
+  fn_platform_hotels:()=>{requireOperator();return T('organizations').map(o=>({id:o.id,name_ar:o.name_ar,slug:o.guest_slug??o.id,status:o.platform_status??'active',branches:T('branches').filter(b=>b.organization_id===o.id).length,pending_owner_id:T('staff_profiles').find(s=>s.organization_id===o.id&&s.role==='owner'&&s.is_active&&!s.auth_user_id)?.id??null,owner_invited:T('staff_profiles').some(s=>s.organization_id===o.id&&s.role==='owner'&&!!s.auth_user_id),...demoActivity(o)}));},
   fn_platform_create_hotel:()=>{throw new Error('OWNER_SELF_SIGNUP_REQUIRED');},
   fn_owner_register_hotel:({p}:{p:Row})=>c.atomic(()=>{
    const auth=user();if(!auth||operator())throw new Error('FORBIDDEN');const account=T('demo_auth_users').find(a=>a.id===auth&&a.confirmed);if(!account)throw new Error('EMAIL_NOT_CONFIRMED');
