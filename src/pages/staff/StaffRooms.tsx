@@ -6,6 +6,7 @@ import { opsApi, listsApi, ratesApi, type UnitCard, type DailySummary, type Rese
 import { SectionTitle, LoadingScreen, Card, EmptyState, Badge, LoadErrorCard, ErrorBanner, DataState } from "../../components/ui";
 import StaffDashboard from "./StaffDashboard";
 import { useBranchQuery } from "../../lib/useBranchQuery";
+import { isPermissionRefusal } from "../../lib/permissionRefusal";
 import { useBranch } from "../../lib/branch";
 import { mergeDailySummary } from "../../lib/allBranches";
 import { BranchPicker } from "../../components/BranchPicker";
@@ -201,6 +202,8 @@ const dayDiff = (a: string, b: string) => Math.round((Date.parse(b + "T00:00:00Z
 const NO_CAL: ReservationCalendar | null = null;
 /** 0158: the title of a restriction mark on the reservation calendar */
 const restrMarkText = (r: RateRestriction) => [r.min_stay != null ? `أقل إقامة ${r.min_stay === 2 ? "ليلتان" : `${r.min_stay} ليالٍ`} عند الوصول` : "", r.closed_to_arrival ? "الوصول مغلق" : "", r.stop_sell ? "إيقاف بيع" : ""].filter(Boolean).join("، ");
+/** A cell's price without the currency (250 or 250.50), the same convention as «تقويم الأسعار» */
+const shortSar = (h: number) => (h % 100 === 0 ? String(h / 100) : (h / 100).toFixed(2));
 
 /** «تقويم الحجوزات» (decision 14, 10.2): the units of the branch against the days — each stay a bar from arrival to departure. */
 function CalendarView({ roomFilter }: { roomFilter: (roomId: string) => boolean }) {
@@ -223,6 +226,25 @@ function CalendarView({ roomFilter }: { roomFilter: (roomId: string) => boolean 
     const byKey = new Map<string, RateRestriction>(); for (const x of rr.rows) byKey.set(`${x.category_id}|${x.night}`, x);
     return { byKey };
   }, [from, to, allMode], null, { merge: (parts) => { const ok = parts.filter((p): p is { byKey: Map<string, RateRestriction> } => !!p); if (!ok.length) return null; const byKey = new Map<string, RateRestriction>(); for (const p of ok) for (const [k, v] of p.byKey) byKey.set(k, v); return { byKey }; } });
+  // Calendar price unification (the owner's 28 Nov 19:55 «طوره لدينا», HotelSync point 1: occupancy, price and availability
+  // in one view): the night's price on a unit's empty future cells. The read is grant-based: fn_rate_calendar requires the
+  // «rates» grant (0043) and the server decides who holds it — the role matrix in legacy mode, the account's page grant in
+  // individual mode (0121: the role is a starting template, the grant decides). Whoever the server refuses (42501) sees the
+  // calendar exactly as before, with no prices and no error. Only an actual permission refusal is hidden; a network/server
+  // fault or a server without the function surfaces below («prices-error») instead of silently dropping the price layer for
+  // grant-holders. A night a stay covers shows no price, and past nights stay read-only as before.
+  const prices = useBranchQuery<{ byKey: Map<string, { price: number; base: boolean }> } | null>(async (b) => {
+    let rc: Awaited<ReturnType<typeof ratesApi.calendar>>;
+    try {
+      rc = await ratesApi.calendar(b, from, to);
+    } catch (e) {
+      if (isPermissionRefusal(e)) return null;
+      throw e;
+    }
+    const byKey = new Map<string, { price: number; base: boolean }>();
+    for (const c of rc.categories) for (const d of c.days) byKey.set(`${c.id}|${d.night}`, { price: d.price ?? c.base_price, base: d.price == null });
+    return { byKey };
+  }, [from, to, allMode], null, { merge: (parts) => { const ok = parts.filter((p): p is { byKey: Map<string, { price: number; base: boolean }> } => !!p); if (!ok.length) return null; const byKey = new Map<string, { price: number; base: boolean }>(); for (const p of ok) for (const [k, v] of p.byKey) byKey.set(k, v); return { byKey }; } });
   const byRoom = useMemo(() => { const m = new Map<string, CalendarSegment[]>(); for (const s of data?.segments ?? []) { if (!m.has(s.room_id)) m.set(s.room_id, []); m.get(s.room_id)!.push(s); } return m; }, [data]);
   const units = (data?.units ?? []).filter((u) => roomFilter(u.room_id));
   const colW = 40;
@@ -263,9 +285,16 @@ function CalendarView({ roomFilter }: { roomFilter: (roomId: string) => boolean 
                     {days.map((d, di) => {
                       const catId = unit.category_id ?? undefined;
                       const mark = catId ? restr.data?.byKey.get(`${catId}|${d}`) : undefined;
+                      // a stay covers the night from its arrival to the night before departure (a resident past departure holds it to tonight)
+                      const covered = segs.some((s) => { const until = s.status === "checked_in" && s.to_date <= today ? addDaysISO(today, 1) : s.to_date; return d >= s.from_date && d < until; });
+                      const pc = catId && !covered && d >= today ? prices.data?.byKey.get(`${catId}|${d}`) : undefined;
+                      const cellTitle = [mark ? restrMarkText(mark) : "", pc ? `السعر ${formatCurrency(pc.price / 100)}${pc.base ? " (الأساسي)" : ""}` : ""].filter(Boolean).join(" · ") || undefined;
                       return (
-                        <div key={d} title={mark ? restrMarkText(mark) : undefined} data-testid={mark ? "restr-mark" : undefined} data-night={mark ? d : undefined}
+                        <div key={d} title={cellTitle} data-testid={mark ? "restr-mark" : undefined} data-night={mark ? d : undefined}
                           className={`relative border-l border-ink-50 ${mark?.stop_sell ? "bg-rai-danger-tint" : mark?.closed_to_arrival ? "bg-rai-warning-tint" : d === today ? "bg-brand-50/60" : ""}`} style={{ gridRow: 1, gridColumn: di + 1 }}>
+                          {/* the base-vs-explicit cue is weight, not colour alone: explicit bold, base regular; the title says «(الأساسي)» */}
+                          {pc && <span data-testid="price-cell" data-night={d} data-base={pc.base || undefined}
+                            className={`absolute left-0.5 top-0 text-[9px] tabular-nums ${pc.base ? "text-rai-ink-muted" : "font-bold text-rai-ink"}`}>{shortSar(pc.price)}</span>}
                           {mark?.min_stay != null && <span className="absolute bottom-0 left-0.5 text-[9px] font-bold tabular-nums text-rai-sky">{mark.min_stay}+</span>}
                           {mark?.stop_sell && <span className="absolute right-0.5 top-0 text-[9px] font-bold text-rai-danger" aria-hidden="true">✕</span>}
                           {mark?.closed_to_arrival && !mark?.stop_sell && <span className="absolute right-0.5 top-0 text-[9px] font-bold text-rai-warning" aria-hidden="true">✕</span>}
@@ -294,7 +323,8 @@ function CalendarView({ roomFilter }: { roomFilter: (roomId: string) => boolean 
           </div>
         </div>
       </DataState>
-      <p className="mt-2 text-[12px] text-ink-400">كل شريط إقامة من يوم الوصول إلى يوم المغادرة (ليلة المغادرة خالية). الملغاة وعدم الحضور لا تظهر. انقر الشريط لفتح الحجز.{restr.data ? " خلفية حمراء: إيقاف بيع لليلة؛ صفراء: الوصول مغلق؛ ‏N+‏ أقل مدة إقامة عند الوصول." : ""}</p>
+      <p className="mt-2 text-[12px] text-ink-400">كل شريط إقامة من يوم الوصول إلى يوم المغادرة (ليلة المغادرة خالية). الملغاة وعدم الحضور لا تظهر. انقر الشريط لفتح الحجز.{restr.data ? " خلفية حمراء: إيقاف بيع لليلة؛ صفراء: الوصول مغلق؛ ‏N+‏ أقل مدة إقامة عند الوصول." : ""}{prices.data ? " الرقم على الخلية الخالية القادمة سعر الليلة: الغامق سعر مخصص، والعادي السعر الأساسي." : ""}</p>
+      {prices.error && <p role="alert" data-testid="prices-error" className="mt-2 text-[12px] text-rai-danger">تعذّر تحميل أسعار التقويم. {prices.error}</p>}
     </div>
   );
 }
