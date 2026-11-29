@@ -124,7 +124,7 @@ describe("restore preflight (restore-preflight.sh)", () => {
   function stubs(available: string) {
     const bin = tmp();
     writeFileSync(join(bin, "pg_restore"), '#!/bin/sh\necho "; toc"; echo "10; 1 2 EXTENSION - pgcrypto owner"; echo "11; 1 3 EXTENSION - pg_trgm owner"; echo "12; 1 4 TABLE public t owner"\n', { mode: 0o755 });
-    writeFileSync(join(bin, "psql"), `#!/bin/sh\nfor a in "$@"; do :; done\ncase " ${available} " in *" $(echo "$@" | sed -n 's/.*-v e=\\([^ ]*\\).*/\\1/p') "*) echo 1;; *) echo 0;; esac\n`, { mode: 0o755 });
+    writeFileSync(join(bin, "psql"), `#!/bin/sh\ncase "$*" in *server_encoding*) echo UTF8; exit 0;; esac\ncase " ${available} " in *" $(echo "$@" | sed -n 's/.*-v e=\\([^ ]*\\).*/\\1/p') "*) echo 1;; *) echo 0;; esac\n`, { mode: 0o755 });
     return bin;
   }
   it("BK09 passes when the target offers every extension, fails and names the gap when not", () => {
@@ -254,5 +254,40 @@ describe("coverage by schema (backup_toc_coverage)", () => {
     expect(c).toContain("password hashes");
     expect(c).toContain("file contents (bytes) are never in a database dump");
     expect(c).toContain("not fingerprinted and not restore-verified");
+  });
+});
+
+describe("restore list (restore-toc.py) and restore.sh safety", () => {
+  const E = (id: number, kind: string, schema: string, name: string, owner = "postgres") => `${id}; 2615 ${16000 + id} ${kind} ${schema} ${name} ${owner}`;
+  const run = (lines: string[]) => {
+    const dir = tmp(); const a = join(dir, "toc"), b = join(dir, "list");
+    writeFileSync(a, lines.join("\n") + "\n");
+    const r = spawnSync("python3", [join(ROOT, "scripts/backup/restore-toc.py"), a, b], { encoding: "utf8" });
+    return { r, out: existsSync(b) ? readFileSync(b, "utf8").split("\n").filter(Boolean) : null };
+  };
+  it("BK18 removes exactly the one public schema entry and keeps every other line unchanged", () => {
+    const toc = ["; Archive created", E(4, "SCHEMA", "-", "auth"), E(5, "SCHEMA", "-", "public"), E(6, "COMMENT", "-", "SCHEMA public"), E(7, "TABLE", "public", "t"), E(8, "TABLE", "public", "SCHEMA")];
+    const { r, out } = run(toc);
+    expect(r.status).toBe(0);
+    expect(out).toEqual(toc.filter((l) => !l.startsWith("5;")));
+  });
+  it("BK19 near-misses are kept (other schema, public_x, schema-named table, COMMENT/ACL entries); a duplicate public entry is refused", () => {
+    const keep = [E(1, "SCHEMA", "-", "public_backup"), E(2, "SCHEMA", "-", "Public"), E(3, "TABLE", "public", "SCHEMA"), E(4, "ACL", "-", "SCHEMA public"), E(5, "SCHEMA", "-", "auth")];
+    const a = run(keep); expect(a.out).toEqual(keep);
+    const dup = run([E(1, "SCHEMA", "-", "public"), E(2, "SCHEMA", "-", "public")]);
+    expect(dup.r.status).toBe(1); expect(dup.out).toBeNull();
+  });
+  it("BK20 restore.sh is atomic and fail-closed with pinned messages; no error-text parsing; backup.sh refuses vault/internal schemas", () => {
+    const rs = readFileSync(join(ROOT, "scripts/backup/restore.sh"), "utf8");
+    expect(rs).toMatch(/--single-transaction --exit-on-error/);
+    expect(rs).toContain("--use-list");
+    expect(rs).toContain("lc_messages=C");
+    expect(rs).toContain("LC_ALL=C");
+    expect(rs).not.toContain("restore-errors");
+    const dir = tmp();
+    for (const schemas of ["public vault", "public;drop", "public pg_catalog"]) {
+      const r = sh("backup.sh", [], { BACKUP_SCHEMAS: schemas, BACKUP_DEST_DIR: dir, BACKUP_PASSPHRASE_FILE: join(dir, "none"), BACKUP_SOURCE_PGURI: "postgresql://synthetic/x" });
+      expect(r.status, schemas).not.toBe(0);
+    }
   });
 });

@@ -22,6 +22,18 @@ case "$REASON" in scheduled|pre-deploy|manual|drill) ;; *) backup_die "BACKUP_RE
 [ -n "${BACKUP_DEST_DIR:-}" ] || backup_die "BACKUP_DEST_DIR is not set"
 backup_check_tools
 backup_check_passphrase_file
+# Dump scope is explicit: the four schemas whose restore was proven (public, auth, storage, supabase_migrations).
+# Anything else on the server (vault, realtime, cron, extension schemas, unknown schemas) is NOT dumped: vault holds
+# secrets and the others are platform-managed. A different scope needs BACKUP_SCHEMAS set on purpose (space separated).
+SCHEMAS="${BACKUP_SCHEMAS:-public auth storage supabase_migrations}"
+SCHEMA_ARGS=()
+for sch in $SCHEMAS; do
+  [[ "$sch" =~ ^[a-z_][a-z0-9_]*$ ]] || backup_die "BACKUP_SCHEMAS holds an invalid schema name"
+  case "$sch" in vault|pg_catalog|information_schema|pg_toast) backup_die "BACKUP_SCHEMAS may not include a platform-internal or secrets schema: $sch";; esac
+  SCHEMA_ARGS+=(--schema="$sch")
+done
+[ "${#SCHEMA_ARGS[@]}" -gt 0 ] || backup_die "BACKUP_SCHEMAS is empty"
+SCOPE_NOTE="schemas=${SCHEMAS// /,}"
 mkdir -p "$BACKUP_DEST_DIR"
 [ -w "$BACKUP_DEST_DIR" ] || backup_die "BACKUP_DEST_DIR is not writable"
 
@@ -58,7 +70,7 @@ SQL
 then fail_run "manifest failed"; fi
 TABLES=$(wc -l < "$WORK/manifest.tsv" | tr -d ' ')
 ROWS=$(awk -F '\t' '{s += $2} END {print s+0}' "$WORK/manifest.tsv")
-if ! pg_dump "$BACKUP_SOURCE_PGURI" --snapshot="$SNAPSHOT_ID" --format=custom --no-owner --file "$WORK/db.dump" 2> "$WORK/pg_dump.log"; then
+if ! pg_dump "$BACKUP_SOURCE_PGURI" --snapshot="$SNAPSHOT_ID" --format=custom --no-owner "${SCHEMA_ARGS[@]}" --file "$WORK/db.dump" 2> "$WORK/pg_dump.log"; then
   fail_run "pg_dump failed"
 fi
 printf '%s\n' 'COMMIT;' '\q' >&"$snapshot_in"
@@ -96,10 +108,10 @@ if [ -n "${BACKUP_UPLOAD_HOOK:-}" ]; then
 fi
 
 # 6. state: a backup counts only with its manifest and its hash recorded
-backup_state_finish "${RUN_ID:-}" success "$SIZE" "$SHA" "$TABLES" "$ROWS" "manifest+sha256; $UPLOAD_NOTE"
+backup_state_finish "${RUN_ID:-}" success "$SIZE" "$SHA" "$TABLES" "$ROWS" "manifest+sha256; $SCOPE_NOTE; $UPLOAD_NOTE"
 cat > "$BACKUP_DEST_DIR/latest.json" <<EOF
 {"run_ref": "$REF", "finished_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)", "status": "success",
  "reason": "$REASON", "size_bytes": $SIZE, "sha256": "$SHA", "tables": $TABLES, "rows_total": $ROWS,
- "verification": "manifest+sha256; $UPLOAD_NOTE"}
+ "verification": "manifest+sha256; $SCOPE_NOTE; $UPLOAD_NOTE"}
 EOF
 backup_log "backup $REF done: $TABLES tables, $ROWS rows, $SIZE bytes, sha256 ${SHA:0:12}… ($UPLOAD_NOTE)"

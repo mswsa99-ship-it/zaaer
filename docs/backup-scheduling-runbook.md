@@ -25,3 +25,14 @@ Backup state already goes through `fn_backup_run_start` / `fn_backup_run_finish`
 
 ## First-run checklist (after approval)
 Run one manual backup, one `verify-remote.sh` on the downloaded file, one restore drill, record the real results. Only then call the drill real. Local synthetic runs are never reported as real drills.
+
+## Scope, restore prerequisites and recovery limits (added with the safety correction)
+
+Evidence labels: **real-data local** = run on a local PostgreSQL 17.12 restore of the real 2026-11-29 02:19 dump (never a hosted database); **harness** = pg-harness.sh on its own throwaway PG17 cluster; **unit** = vitest, no database. CI runs PG16, hosted is PG17.11; neither was exercised by these runs.
+
+- **Dump scope.** `backup.sh` dumps only `BACKUP_SCHEMAS` (default `public auth storage supabase_migrations`). Names are validated; `vault` and platform-internal schemas are refused. The scope is written into the run's verification string (`schemas=...`).
+- **Not in the backup (recovery limits, not a user waiver):** storage object bytes (only the `storage` metadata tables), edge function code, project config and secrets, the `vault`, `realtime` and `cron` schemas, `zz_first_attempt`, extensions themselves, and roles.
+- **Restore prerequisites.** The target must be a UTF8 database (checked) and already hold the Supabase roles named in the dump's grants, and a schema `extensions` with `pgcrypto` and `btree_gist` (override with `BACKUP_RESTORE_REQUIRE_EXTENSIONS`). `restore-preflight.sh` checks this and stops with a named reason before restoring anything.
+- **Restore is atomic.** `restore.sh` removes only the single `SCHEMA - public` entry from the dump table of contents (`restore-toc.py`, exact field match, at most one) and restores the rest with `--single-transaction --exit-on-error`. Any error rolls the whole restore back, so a failed restore leaves no partial data. Messages are pinned to English (`LC_ALL=C`, `lc_messages=C`) and nothing parses them. A failed restore into a non-empty target (overwrite allowed) rolls back too.
+- **Evidence.** Original scripts on the real-data copy: backup ok, restore drill FAILED. Patched: backup ok (118 tables, 586 rows), restore drill PASS. Harness: original 0 failures; patched without target preparation 3 failures (missing `extensions`); patched with prepared targets and new scenarios H12-H18, 0 failures. Unit: 26 tests pass (BK18-20 cover restore-toc.py).
+- **Not activated.** No schedule runs. Cadence, retention, alert route, runner and the organization id for `backup_runs` rows are undecided by the user. Local drills are not real drills; the first real drill needs the vault passphrase and a restore target the user approves.

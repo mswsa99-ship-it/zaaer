@@ -43,7 +43,7 @@ refuse() { local name="$1"; shift; { echo "--- $name (must be refused)"; } >> "$
   if "$@" >>"$EV/scenarios.log" 2>&1; then fail "$name (accepted, must be refused)"; else pass "$name"; fi; }
 
 PORT=$(( 40000 + RANDOM % 20000 ))
-initdb -D "$T/data" -A trust -U postgres >"$EV/initdb.log" 2>&1 || { echo "initdb failed (see $EV/initdb.log)" >&2; exit 2; }
+initdb -D "$T/data" -E UTF8 --locale=C.UTF-8 -A trust -U postgres >"$EV/initdb.log" 2>&1 || { echo "initdb failed (see $EV/initdb.log)" >&2; exit 2; }
 pg_ctl -D "$T/data" -o "-c listen_addresses='' -c unix_socket_directories=$T -p $PORT" -w -l "$EV/server.log" start >/dev/null 2>&1 || { echo "server start failed (see $EV/server.log)" >&2; exit 2; }
 STARTED=1
 export PGHOST="$T" PGPORT="$PORT" PGUSER=postgres PGDATABASE=postgres
@@ -54,6 +54,10 @@ SOCK_ENC=$(python3 -c 'import sys,urllib.parse as u;print(u.quote(sys.argv[1],sa
 uri() { echo "postgresql://postgres@${SOCK_ENC}:${PGPORT}/$1"; }
 
 source tests/sql/bootstrap.sh
+# Hosted-like restore targets: the backup holds only public/auth/storage/supabase_migrations, so the schema "extensions"
+# (with its extensions) must pre-exist on a target, as on a hosted project. template1 supplies it to every new database.
+psql -d template1 -v ON_ERROR_STOP=1 -q -c 'create schema if not exists extensions' -c 'create extension if not exists pgcrypto with schema extensions' \
+  -c 'create extension if not exists btree_gist with schema extensions' -c 'create extension if not exists "uuid-ossp" with schema extensions' >>"$EV/bootstrap.log" 2>&1 || { echo "template prep failed" >&2; exit 2; }
 RUN=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
 DB_SRC="hsrc_$RUN"; DB_STATE="hstate_$RUN"; DB_R1="hrest1_$RUN"; DB_R2="hrest2_$RUN"; DB_R3="hrest3_$RUN"
 for d in "$DB_SRC" "$DB_STATE" "$DB_R1" "$DB_R2" "$DB_R3"; do
@@ -103,6 +107,33 @@ refuse H09 env BACKUP_TARGET_PGURI="$(uri $DB_R2)" scripts/backup/restore.sh "$T
 cp "$ARCH" "$T/c.tar.gpg"; cp "$ARCH.sha256" "$T/c.tar.gpg.sha256"; printf '\x00\xff\x00\xff' | dd of="$T/c.tar.gpg" bs=1 seek=200 conv=notrunc 2>/dev/null
 refuse H10 env BACKUP_TARGET_PGURI="$(uri $DB_R2)" scripts/backup/restore.sh "$T/c.tar.gpg"
 checkc H10b "test \"\$(psql -d $DB_R2 -qAt -c \"select count(*) from pg_class where relnamespace='public'::regnamespace and relkind='r'\")\" = 0"
+
+# H12: the dump holds only schemas from the four proven ones (the harness source has public and auth only): no extensions, zz_first_attempt, vault, realtime or cron schema
+checkc H12 "w=\$(mktemp -d) && gpg --batch --quiet --passphrase-file $PASSF -d $ARCH > \$w/f.tar && tar -C \$w -xf \$w/f.tar && tar -C \$w -xf \$w/bundle.tar && pg_restore -l \$w/db.dump > \$w/toc && s=\$(awk '/ SCHEMA - /{print \$(NF-1)}' \$w/toc | sort -u | tr '\\n' ' ') && echo \"schemas: \$s\" && echo \"\$s\" | tr ' ' '\\n' | grep -v '^\$' | grep -qx public && ! echo \"\$s\" | tr ' ' '\\n' | grep -v '^\$' | grep -vxE 'public|auth|storage|supabase_migrations' && ! grep -qE ' EXTENSION - ' \$w/toc && ! grep -q zz_first_attempt \$w/toc; rc=\$?; rm -rf \$w; exit \$rc"
+# H13: a target without schema "extensions" is refused by the preflight, with a named reason, before anything is restored
+psql -d postgres -qc "create database hnoext_$RUN template template0" >/dev/null
+refuse H13 env BACKUP_TARGET_PGURI="$(uri hnoext_$RUN)" scripts/backup/restore.sh "$ARCH"
+checkc H13b "test \"\$(psql -d hnoext_$RUN -qAt -c \"select count(*) from pg_class where relnamespace='public'::regnamespace and relkind='r'\")\" = 0"
+# H14: with overwrite allowed, a genuine restore error (an existing conflicting table) must still fail, not be swallowed
+psql -d postgres -qc "create database hconf_$RUN" >/dev/null
+psql -d "hconf_$RUN" -qc "create table guest_profiles(x int)" >/dev/null
+refuse H14 env BACKUP_RESTORE_ALLOW_OVERWRITE=1 BACKUP_TARGET_PGURI="$(uri hconf_$RUN)" scripts/backup/restore.sh "$ARCH"
+# H14b: the failed restore was atomic: only the pre-existing conflicting table is there, nothing partially restored
+checkc H14b "test \"\$(psql -d hconf_$RUN -qAt -c \"select count(*) from pg_class where relnamespace='public'::regnamespace and relkind in ('r','v','S','f','p')\")\" = 1"
+# H16: the dump's table of contents has the public schema entry (the Supabase-shaped case); restore.list drops only that
+checkc H16 "w=\$(mktemp -d) && gpg --batch --quiet --passphrase-file $PASSF -d $ARCH > \$w/f.tar && tar -C \$w -xf \$w/f.tar && tar -C \$w -xf \$w/bundle.tar && pg_restore -l \$w/db.dump > \$w/toc && python3 scripts/backup/restore-toc.py \$w/toc \$w/list && echo toc=\$(grep -vc '^;' \$w/toc) list=\$(grep -vc '^;' \$w/list) && grep -cE ' SCHEMA - public ' \$w/toc; rc=\$?; rm -rf \$w; exit \$rc"
+# H17: a drill whose restore fails (wrong passphrase) is not a pass: non-zero, scratch database dropped, a failed drill row recorded
+DF=$(psql -d $DB_STATE -qAt -c "select count(*) from backup_runs where kind='restore_drill' and status='failed'")
+refuse H17a env BACKUP_PASSPHRASE_FILE="$T/wrong" BACKUP_DRILL_ADMIN_PGURI="$(uri postgres)" scripts/backup/restore-drill.sh "$ARCH"
+checkc H17b "test \"\$(psql -d postgres -qAt -c \"select count(*) from pg_database where datname like 'roomai_restore_drill_%'\")\" = 0 && test \"\$(psql -d $DB_STATE -qAt -c \"select count(*) from backup_runs where kind='restore_drill' and status='failed'\")\" -gt $DF"
+# H18: a non-UTF8 target is refused by name before anything is restored
+psql -d postgres -qc "create database hascii_$RUN template template0 encoding 'SQL_ASCII' lc_collate 'C' lc_ctype 'C'" >/dev/null
+psql -d "hascii_$RUN" -v ON_ERROR_STOP=1 -q -c 'create schema extensions' -c 'create extension pgcrypto with schema extensions' -c 'create extension btree_gist with schema extensions' >/dev/null
+refuse H18 env BACKUP_TARGET_PGURI="$(uri hascii_$RUN)" scripts/backup/restore.sh "$ARCH"
+checkc H18b "grep -q 'must be UTF8' $EV/scenarios.log && test \"\$(psql -d hascii_$RUN -qAt -c \"select count(*) from pg_class where relnamespace='public'::regnamespace and relkind='r'\")\" = 0"
+# H15: a secrets or platform-internal schema, or a malformed name, cannot be put in the dump scope
+refuse H15a env BACKUP_SCHEMAS="public vault" BACKUP_DEST_DIR="$T/dest-scope" BACKUP_STATE_PGURI= scripts/backup/backup.sh
+refuse H15b env BACKUP_SCHEMAS='public;drop' BACKUP_DEST_DIR="$T/dest-scope" BACKUP_STATE_PGURI= scripts/backup/backup.sh
 
 # H06: commit successful writes after backup.sh exports its snapshot, before its
 # pg_dump reader imports that same snapshot. A test-only PATH wrapper synchronizes

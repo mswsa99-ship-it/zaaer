@@ -59,8 +59,17 @@ fi
 # 4b. dependencies: every extension the dump needs must exist on the target
 scripts/backup/restore-preflight.sh "$WORK/db.dump" || backup_die "restore preflight failed"
 
-# 5. restore
-if ! pg_restore -d "$BACKUP_TARGET_PGURI" --no-owner --exit-on-error "$WORK/db.dump" 2> "$WORK/pg_restore.log"; then
+# 5. restore, atomic and fail-closed
+# A dump of a Supabase-style database holds the entry that creates schema "public", which every target already has. That ONE
+# entry is removed from the dump's table of contents (restore-toc.py, exact field match, at most one). The rest restores in a
+# single transaction with --exit-on-error: any other error aborts and rolls back, so a failed restore leaves no partial data.
+# Messages are pinned to English (client LC_ALL=C, server session lc_messages=C); nothing parses them.
+export LC_ALL=C
+PGOPTIONS="${PGOPTIONS:-} -c lc_messages=C" pg_restore --list "$WORK/db.dump" > "$WORK/toc.txt" || backup_die "dump unreadable"
+python3 scripts/backup/restore-toc.py "$WORK/toc.txt" "$WORK/restore.list" || backup_die "restore list could not be built"
+if ! PGOPTIONS="${PGOPTIONS:-} -c lc_messages=C" pg_restore -d "$BACKUP_TARGET_PGURI" --no-owner --single-transaction --exit-on-error \
+     --use-list "$WORK/restore.list" "$WORK/db.dump" 2> "$WORK/pg_restore.log"; then
+  backup_log "pg_restore failed and rolled back (single transaction); target left without restored data"
   backup_die "pg_restore failed"
 fi
 
