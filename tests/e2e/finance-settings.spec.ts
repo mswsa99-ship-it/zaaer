@@ -15,7 +15,7 @@ test("financial settings save actual thresholds and survive reload", async ({ pa
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
   await page.getByLabel("مشرف استقبال",{exact:true}).fill("-1");
   await page.getByRole("button",{name:"حفظ الضبط المالي",exact:true}).click();
-  await expect(page.getByRole("alert")).toContainText("عددًا صحيحًا");
+  await expect(page.getByRole("alert").filter({hasText:/^اكتب عددًا صحيحًا غير سالب$/})).toContainText("عددًا صحيحًا");
 });
 test("non-owner cannot open financial settings", async ({page,loginAs,go})=>{
  await loginAs("supervisor"); await go("/admin/finance-controls");
