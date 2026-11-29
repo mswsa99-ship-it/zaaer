@@ -265,19 +265,19 @@ describe("restore list (restore-toc.py) and restore.sh safety", () => {
     const r = spawnSync("python3", [join(ROOT, "scripts/backup/restore-toc.py"), a, b], { encoding: "utf8" });
     return { r, out: existsSync(b) ? readFileSync(b, "utf8").split("\n").filter(Boolean) : null };
   };
-  it("BK18 removes exactly the one public schema entry and keeps every other line unchanged", () => {
+  it("BK40 removes exactly the one public schema entry and keeps every other line unchanged", () => {
     const toc = ["; Archive created", E(4, "SCHEMA", "-", "auth"), E(5, "SCHEMA", "-", "public"), E(6, "COMMENT", "-", "SCHEMA public"), E(7, "TABLE", "public", "t"), E(8, "TABLE", "public", "SCHEMA")];
     const { r, out } = run(toc);
     expect(r.status).toBe(0);
     expect(out).toEqual(toc.filter((l) => !l.startsWith("5;")));
   });
-  it("BK19 near-misses are kept (other schema, public_x, schema-named table, COMMENT/ACL entries); a duplicate public entry is refused", () => {
+  it("BK41 near-misses are kept (other schema, public_x, schema-named table, COMMENT/ACL entries); a duplicate public entry is refused", () => {
     const keep = [E(1, "SCHEMA", "-", "public_backup"), E(2, "SCHEMA", "-", "Public"), E(3, "TABLE", "public", "SCHEMA"), E(4, "ACL", "-", "SCHEMA public"), E(5, "SCHEMA", "-", "auth")];
     const a = run(keep); expect(a.out).toEqual(keep);
     const dup = run([E(1, "SCHEMA", "-", "public"), E(2, "SCHEMA", "-", "public")]);
     expect(dup.r.status).toBe(1); expect(dup.out).toBeNull();
   });
-  it("BK20 restore.sh is atomic and fail-closed with pinned messages; no error-text parsing; backup.sh refuses vault/internal schemas", () => {
+  it("BK42 restore.sh is atomic and fail-closed with pinned messages; no error-text parsing; backup.sh refuses vault/internal schemas", () => {
     const rs = readFileSync(join(ROOT, "scripts/backup/restore.sh"), "utf8");
     expect(rs).toMatch(/--single-transaction --exit-on-error/);
     expect(rs).toContain("--use-list");
