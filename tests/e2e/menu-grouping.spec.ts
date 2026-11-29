@@ -3,7 +3,7 @@
  * is not covered, the keyboard reaches and operates the groups (RTL), and Escape gives focus back to «المزيد».
  * Presentation only: who may open what is proven elsewhere (tests/unit/grouped_menu.test.ts, nav.test.ts).
  */
-import { test, expect, type DemoRole } from "./fixtures";
+import { test, expect, openAllReservations, type DemoRole } from "./fixtures";
 
 test.use({ viewport: { width: 390, height: 844 } });
 
@@ -80,7 +80,7 @@ for (const path of ["/admin/finance", "/admin/audit-logs", "/staff/reservations"
   test(`NV98 on a phone every value in ${path} can be scrolled clear of the assistant button; the last row ends clear`, async ({ page, loginAs, go }, info) => {
     test.skip(info.project.name !== "mobile", "phone width only");
     await loginAs("owner");
-    await go(path);
+    await go(path); if (path === "/staff/reservations") await openAllReservations(page);
     await page.waitForTimeout(600);
     const fab = page.getByRole("button", { name: /مساعد العمليات/ }).first();
     await expect(fab).toBeVisible();

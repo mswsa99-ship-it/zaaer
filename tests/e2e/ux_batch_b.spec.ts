@@ -1,5 +1,5 @@
 /** UX batch B: touch targets, smallest text and card length on a phone (390). Measured, not assumed. */
-import { test, expect } from "./fixtures";
+import { test, expect, openAllReservations } from "./fixtures";
 
 test("BATCHB1 phone: buttons, chips, tabs and selects in the page are at least 44px tall (rooms, reports, reservations)", async ({ page, loginAs, go }) => {
   await page.setViewportSize({ width: 390, height: 844 }); await loginAs("owner");
@@ -23,7 +23,7 @@ test("BATCHB2 phone: reservation cards and the room board use no text under 12px
 });
 
 test("BATCHB3 phone: a reservation card is shorter than before (was 377px) and the page does not scroll sideways", async ({ page, loginAs, go }) => {
-  await page.setViewportSize({ width: 390, height: 844 }); await loginAs("owner"); await go("/staff/reservations");
+  await page.setViewportSize({ width: 390, height: 844 }); await loginAs("owner"); await go("/staff/reservations"); await openAllReservations(page);
   const m = await page.evaluate(() => ({ rows: [...document.querySelectorAll(".res-table tbody tr")].map((r) => r.getBoundingClientRect().height), sw: document.documentElement.scrollWidth }));
   expect(m.rows.length).toBeGreaterThan(5);
   expect(Math.min(...m.rows)).toBeLessThan(330);

@@ -129,7 +129,7 @@ test("STAYON the reservations «مقيم في يوم» filter uses the day picke
 test("STAYON day picker at the Riyadh month boundary (00:30 on the 1st, UTC still the previous month)", async ({ page, loginAs, go }) => {
   await page.clock.install({ time: new Date("2026-12-01T00:30:00+03:00") });
   await loginAs("owner");
-  await go("/staff/reservations");
+  await go("/staff/reservations"); await openAllReservations(page);
   await openMoreIfPhone(page); await page.getByTestId("toggle-advanced").click();
   await expect(page.locator('input[type="date"]')).toHaveCount(0);
   await page.getByRole("button", { name: "مقيم في يوم" }).click();

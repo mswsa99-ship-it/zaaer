@@ -1,12 +1,12 @@
 /** Plan 4.11 (M11) — the reservation record lists every voucher as its own item with its number, amount and creator,
  *  arrival vouchers included; the printed voucher carries the same identity (demo data only, in-browser backend). */
-import { test, expect } from "./fixtures";
+import { test, expect, openAllReservations } from "./fixtures";
 import type { Page } from "@playwright/test";
 
 const SHOT_DIR = process.env.E2E_SHOT_DIR ?? "test-results/screens";
 
 async function openByRoom(page: Page, go: (p: string) => Promise<void>, room: string, status: string) {
-  await go("/staff/reservations");
+  await go("/staff/reservations"); await openAllReservations(page);
   await page.locator("select").filter({ has: page.locator(`option[value="${status}"]`) }).selectOption(status);
   const row = page.locator("table tbody tr").filter({ has: page.locator("td:nth-child(3)", { hasText: room }) }).first();
   await expect(row).toBeVisible();

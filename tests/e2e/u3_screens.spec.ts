@@ -2,7 +2,7 @@
  * U3 (approved 31 Oct 2026): on a phone the main navigation is a bottom bar of four pages plus «المزيد»; the units
  * board opens with what needs doing now and puts the units needing attention first.
  */
-import { test, expect } from "./fixtures";
+import { test, expect, openAllReservations } from "./fixtures";
 
 test("UB01 on a phone the supervisor and the owner get a bottom bar of four pages and «المزيد» opens the whole menu", async ({ page, loginAs, go }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -54,7 +54,7 @@ test("UB02 the units board says what needs doing now and lists the units needing
 
 test("UB04 a reservation opens with its stages, its next step and its amounts; the step's button moves to the section that does it", async ({ page, loginAs, go }) => {
   await loginAs("supervisor");
-  await go("/staff/reservations");
+  await go("/staff/reservations"); await openAllReservations(page);
   await page.locator("select").filter({ has: page.locator('option[value="confirmed"]') }).selectOption("confirmed");
   await page.locator("table tbody tr").first().getByRole("link", { name: "فتح" }).click();
   await page.waitForURL(/#\/staff\/reservations\/[0-9a-f-]+/);

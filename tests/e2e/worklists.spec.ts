@@ -2,7 +2,7 @@
  * Correction batch 4 (B8–B12): the work lists open on what is not done, with the done items of a window on demand;
  * the units board is the front desk's first page; the occupancy strip filters the units it counts.
  */
-import { test, expect } from "./fixtures";
+import { test, expect, openAllReservations } from "./fixtures";
 
 test.describe("work lists and the units board (correction batch 4)", () => {
   test("LW01 the supervisor lands on the units board, which comes first in the menu", async ({ page, loginAs }) => {
@@ -41,7 +41,7 @@ test.describe("work lists and the units board (correction batch 4)", () => {
 
   test("PV03 a voucher and an invoice print on A4 or an 80 mm receipt, with the amount in words", async ({ page, loginAs, go }) => {
     await loginAs("supervisor");
-    await go("/staff/reservations");
+    await go("/staff/reservations"); await openAllReservations(page);
     await page.getByPlaceholder("مرجع / نزيل / جوال").fill("R-26A0008");
     const row = page.locator("table tbody tr").filter({ hasText: "R-26A0008" }).first();
     await row.getByRole("link", { name: "فتح" }).click();
