@@ -70,7 +70,7 @@ export default function StaffLayout() {
   const journeyAlerts = useJourneyAlerts();
   const review = useReviewSummary();
   // U3: on a phone, four pages in the bottom bar and the whole menu behind «المزيد»
-  const tabs = pickTabs(nav, bottomTabPrefs(profile?.role));
+  const tabs = pickTabs(nav, bottomTabPrefs(profile?.role), 4, (path) => { const pg = pageFor(path); return pg ? { label: pg.label, icon: pg.icon } : undefined; });
   const [moreOpen, setMoreOpen] = useState(false);
   const location = useLocation();
   useMainFocusOnRoute(location.pathname);

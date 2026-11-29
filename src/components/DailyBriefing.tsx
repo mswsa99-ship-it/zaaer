@@ -47,6 +47,7 @@ export function DailyBriefing({ compact = false }: { compact?: boolean } = {}) {
     if (!b) return loading ? <div className="mb-3 py-2 text-center"><Spinner /></div> : null;
     if (!cb.show) return null;
     const crit = cb.critical;
+    const shown = hot;
     return (
       <section className="mb-3 rounded-2xl border border-rai-warning bg-rai-warning-tint px-3 py-2" aria-label="تنبيهات ذكية" data-testid="briefing-compact">
         <h2 className="flex items-center gap-2 text-sm font-semibold text-rai-warning"><Sunrise className="h-4 w-4" aria-hidden="true" /> تنبيهات اليوم {hot.length > 0 && <span className="text-xs font-normal">· {crit > 0 ? `${crit} حرجة · ` : ""}{hot.length} تحتاج انتباهًا</span>}</h2>
@@ -56,7 +57,7 @@ export function DailyBriefing({ compact = false }: { compact?: boolean } = {}) {
           </p>
         )}
         <ul className="mt-1 space-y-1">
-          {hot.slice(0, 3).map((i, k) => (
+          {shown.slice(0, 3).map((i, k) => (
             <li key={k} className="flex items-start gap-2 text-sm text-rai-ink">
               <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${dot[i.level]}`} aria-hidden="true" />
               <span className="min-w-0 flex-1 break-words">{i.level === "critical" && <span className="font-semibold">حرج: </span>}{i.text}{i.stale && <span className="ms-1 text-xs text-rai-ink-muted">(قراءة قديمة)</span>}</span>

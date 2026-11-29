@@ -95,8 +95,10 @@ export default function StaffDashboard({ embedded = false, summary }: { embedded
   const shownTiles = tiles.filter((t) => open(t.to));
 
   return (
-    <div className="ops-type-trial" data-testid={embedded ? "ops-center-embedded" : undefined}>
+    <div className={embedded ? "ops-type-trial max-lg:contents" : "ops-type-trial"} data-testid={embedded ? "ops-center-embedded" : undefined}>
       {!embedded && <SectionTitle title="مركز العمليات" subtitle="نظرة سريعة على حالات اليوم" action={<BranchPicker allowAll />} />}
+      {/* unified home on a phone: the role's actions (tiles, rows, review and follow-up banners) come before the units, the compact alerts after them */}
+      <div className={embedded ? "max-lg:order-1" : undefined} data-testid={embedded ? "ops-actions" : undefined}>
       <ShiftBoard role={role} title={board.title} subtitle={board.subtitle} tiles={shownTiles} rowsTitle={board.rowsTitle} rows={board.rows} compact={embedded} moreTo={canOpen(profile?.role, "/staff/arrivals", { can, canFull }) ? "/staff/arrivals" : "/staff/reservations"} />
       <ReviewBanner summary={review} />
       {listError && <div className="mb-4"><ErrorBanner message={listError} /></div>}
@@ -109,8 +111,9 @@ export default function StaffDashboard({ embedded = false, summary }: { embedded
         </Link>
       )}
 
-      {embedded && <DailyBriefing compact />}
-      {embedded ? <Link to="/staff/dashboard" className="mb-4 inline-flex min-h-[44px] items-center text-sm font-medium text-rai-action-ink hover:underline" data-testid="ops-center-full">مركز العمليات الكامل</Link> : <>
+      </div>
+      {embedded && <div className="max-lg:order-3" data-testid="ops-alerts"><DailyBriefing compact /></div>}
+      {embedded ? <Link to="/staff/dashboard" className="mb-4 inline-flex min-h-[44px] items-center text-sm font-medium text-rai-action-ink hover:underline max-lg:order-3" data-testid="ops-center-full">مركز العمليات الكامل</Link> : <>
       <div className="mb-6 grid gap-4 lg:grid-cols-3">
         <div className="ops-briefing lg:col-span-2"><DailyBriefing /></div>
         <div className="grid grid-cols-2 gap-3 content-start">

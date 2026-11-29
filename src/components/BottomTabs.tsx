@@ -7,13 +7,31 @@ import { NavLink } from "react-router-dom";
 import { MoreHorizontal, type LucideIcon } from "lucide-react";
 import { cn } from "../lib/utils";
 
-export interface TabItem { to: string; label: string; icon: LucideIcon }
+export interface TabItem { to: string; label: string; icon: LucideIcon; members?: string[] }
 
-/** The preferred pages first (those the role has), then the rest of its menu, four in all. */
-export function pickTabs(items: TabItem[], preferred: string[], count = 4): TabItem[] {
+/** The preferred pages first (those the role has), then the rest of its menu, four in all.
+ *  A preferred page that sits as a member inside a menu entry (the operations page under the home entry) keeps its own tab: it is built from `describe`
+ *  only when some entry of THIS person's menu lists it as a member, so a page the person may not open never gets a tab, and never a second tab for one path. */
+export function pickTabs(items: TabItem[], preferred: string[], count = 4, describe?: (path: string) => { label: string; icon: LucideIcon } | undefined): TabItem[] {
   const out: TabItem[] = [];
-  for (const p of preferred) { const it = items.find((x) => x.to === p); if (it) out.push(it); }
-  for (const it of items) { if (out.length >= count) break; if (!out.includes(it)) out.push(it); }
+  for (const p of preferred) {
+    if (out.some((x) => x.to === p)) continue;
+    const it = items.find((x) => x.to === p);
+    if (it) { out.push(it); continue; }
+    const host = items.find((x) => x.members?.includes(p) && x.to.startsWith("/staff/") && p.startsWith("/staff/"));
+    const d = host && describe?.(p);
+    if (d) out.push({ to: p, label: d.label, icon: d.icon });
+  }
+  // the rest of the menu in its order; the operations page folded under the home entry takes the place it had before it was folded
+  for (const it of items) {
+    if (out.length >= count) break;
+    if (!out.some((x) => x.to === it.to)) out.push(it);
+    for (const m of it.members ?? []) {
+      if (out.length >= count) break;
+      const d = it.to.startsWith("/staff/") && m.startsWith("/staff/") && m !== it.to && !out.some((x) => x.to === m) ? describe?.(m) : undefined;
+      if (d) out.push({ to: m, label: d.label, icon: d.icon });
+    }
+  }
   return out.slice(0, count);
 }
 

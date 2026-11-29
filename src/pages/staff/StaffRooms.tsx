@@ -100,6 +100,10 @@ export default function StaffRooms() {
     return out;
   }, [units, bookings, today]);
 
+  // unified home: the phone shows the first units (the ones needing attention are first) and one tap for the rest; desktop shows all
+  const [showAllUnits, setShowAllUnits] = useState(false);
+  const PHONE_UNITS = 4;
+
   if (board.loading) return <LoadingScreen />;
   if (board.error && units.length === 0) return <div><SectionTitle title="لوحة الوحدات" action={<BranchPicker allowAll />} /><LoadErrorCard message={board.error} onRetry={reload} /></div>;
   const u = summary?.units;
@@ -145,7 +149,8 @@ export default function StaffRooms() {
           <button type="button" className="btn-primary min-h-[44px] text-sm" onClick={() => setFilter("attention")}>عرض ما يحتاج انتباهًا</button>
         </section>
       )}
-      {view === "board" && <StaffDashboard embedded summary={summary} />}
+      <div className={view === "board" ? "max-lg:flex max-lg:flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_21rem] lg:items-start lg:gap-4" : ""} data-testid={view === "board" ? "home-columns" : undefined}>
+      <div className="min-w-0 max-lg:order-2" data-testid={view === "board" ? "home-units" : undefined}>
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <input className="input w-32" placeholder="رقم الوحدة" value={q} onChange={(e) => setQ(e.target.value)} aria-label="رقم الوحدة" />
         <select className="input w-auto py-1.5 text-sm" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="نوع الوحدة" data-testid="filter-category"><option value="">كل الأنواع</option>{categories.map((c) => <option key={c} value={c}>{c}</option>)}</select>
@@ -155,12 +160,12 @@ export default function StaffRooms() {
         ))}
       </div>
       {view === "calendar" ? <CalendarView roomFilter={(id) => visible.some((x) => x.room_id === id)} /> : visible.length === 0 ? <EmptyState icon={<DoorClosed className="h-10 w-10" />} title="لا وحدات مطابقة" /> : (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {ordered.map((x) => {
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {ordered.map((x, idx) => {
             const late = x.current && x.current.check_in < today && x.current.status !== "checked_in";
             const over = x.current && x.current.check_out < today && x.current.status === "checked_in";
             return (
-              <Card key={x.room_id} className={!x.is_active ? "opacity-60" : ""} data-testid="unit-card" data-room={x.room_number} data-urgency={urgency(x)}>
+              <Card key={x.room_id} className={`${!x.is_active ? "opacity-60" : ""}${view === "board" && !showAllUnits && idx >= PHONE_UNITS ? " hidden lg:block" : ""}`} data-testid="unit-card" data-room={x.room_number} data-urgency={urgency(x)}>
                 <div className="flex items-start justify-between">
                   <div><p className="text-lg font-bold text-ink-800">{x.room_number}</p><p className="text-[12px] text-ink-400">{x.category}{x.block ? ` · ${x.block}` : ""}{x.floor ? ` / ${x.floor}` : ""}</p>
                     {lic.reads && lic.licenses.get(x.room_id) && <p className="text-[12px] text-ink-500" data-testid="unit-license">رقم الترخيص: <span dir="ltr" className="font-mono">{lic.licenses.get(x.room_id)}</span></p>}</div>
@@ -187,8 +192,14 @@ export default function StaffRooms() {
               </Card>
             );
           })}
+          {view === "board" && !showAllUnits && ordered.length > PHONE_UNITS && (
+            <button type="button" className="btn-ghost min-h-[44px] border border-rai-line text-sm text-rai-ink lg:hidden sm:col-span-2" onClick={() => setShowAllUnits(true)} data-testid="units-show-all">عرض كل الوحدات ({ordered.length})</button>
+          )}
         </div>
       )}
+      </div>
+      {view === "board" && <aside className="min-w-0 max-lg:contents" aria-label="الاعتمادات والتنبيهات" data-testid="home-ops"><StaffDashboard embedded summary={summary} /></aside>}
+      </div>
     </div>
   );
 }

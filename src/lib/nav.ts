@@ -293,7 +293,12 @@ export function unifiedMenu(role: string | null | undefined, allows?: Allows): A
 const SAME_SCREEN: Record<string, string> = { "/admin/reservations": "/staff/reservations" };
 export interface MenuGroup { title: string; items: NavPage[] }
 export function groupedMenu(role: string | null | undefined, allows?: Allows): { top: Array<NavPage & { members?: string[] }>; adminGroups: MenuGroup[] } {
-  const top = staffMenu(role, allows);
+  const full = staffMenu(role, allows);
+  // The units board carries the role's operations board (StaffRooms embeds it), so a person who lists both sees ONE home entry; the operations page is a member of it
+  // (the entry stays highlighted there). Presentation only: /staff/dashboard still opens (deep links, the in-page «مركز العمليات الكامل» link, the role's gates),
+  // and a role with no units board keeps the operations entry as before.
+  const hasHome = full.some((t) => t.path === "/staff/rooms") && full.some((t) => t.path === "/staff/dashboard");
+  const top = hasHome ? full.filter((t) => t.path !== "/staff/dashboard").map((t) => (t.path === "/staff/rooms" ? { ...t, members: ["/staff/rooms", "/staff/dashboard"] } : t)) : full;
   // An admin link that opens the very same screen as a staff entry the person already sees is not listed twice.
   // Only presentation: the route stays open, and a person without the staff entry keeps the admin one.
   const shown = new Set(top.flatMap((t) => [t.path, ...(t.members ?? [])]));

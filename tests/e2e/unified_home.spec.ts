@@ -22,7 +22,7 @@ test("UH3 the units summary comes before the board, and at 390 the whole summary
   await page.setViewportSize({ width: 390, height: 844 });
   await loginAs("owner"); await go("/staff/rooms");
   const strip = await page.getByTestId("occupancy-strip").boundingBox();
-  const board = await page.getByTestId("ops-center-embedded").boundingBox();
+  const board = await page.getByTestId("ops-actions").boundingBox();
   expect(strip && board && strip.y < board.y).toBe(true);
   expect(strip && strip.y + strip.height < 844).toBe(true);
   await page.screenshot({ path: "test-results/uh3-390.png" });
