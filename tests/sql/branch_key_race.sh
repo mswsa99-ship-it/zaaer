@@ -366,6 +366,8 @@ for n in 0 1 2 3; do
 done
 psql -d "$DB" -q -c "update season_rules set price_halalas = 20500 where id = '$BIGSEASON';"
 DIG9=$(psql -d "$DB" -tA -c "$LOGIN select fn_season_preview(jsonb_build_object('season_id', '$BIGSEASON'))->>'digest';")
+# causal probe (txn-internal, no clock): rows the apply writes at 20500 on $BRANCH. Baseline BEFORE the apply = negative control (must be 0).
+T9_BASE=$(psql -d "$DB" -tA -c "select count(*) from rate_calendar where branch_id = '$BRANCH' and price_halalas = 20500;")
 ( psql -d "$DB" -tA -c "$LOGIN select fn_season_apply(jsonb_build_object('season_id', '$BIGSEASON', 'expected_digest', '$DIG9', 'overwrite', true))::text;" > "$T/t9-apply.out" 2>&1; date +%s%N > "$T/t9-apply.end" ) &
 APPLY_PID=$!
 wait_apply_active
@@ -375,6 +377,7 @@ cat > "$T/t9-bulk.sql" <<SQL
 begin;
 delete from rate_calendar where branch_id = '$BRANCHB' and night >= '$D1'::date + 700 and night < '$D1'::date + 704;
 delete from rate_calendar where branch_id = '$BRANCH' and night >= '$D1'::date + 700 and night < '$D1'::date + 704;
+select 'APPLY-VISIBLE-IN-BULK ' || count(*) from rate_calendar where branch_id = '$BRANCH' and price_halalas = 20500;
 select 'BULK-REACHED-COMMIT';
 commit;
 select 'BULK-DONE';
@@ -401,7 +404,10 @@ echo "-- apply said: $OUT_T9; bulk: exit $RC9 in ~${T9_MS}ms; wait samples with 
 case "$OUT_T9" in *'"ok": true'*|*'"ok":true'*) ;; *) echo "FAIL T9a: apply did not complete"; FAIL=1;; esac
 [ "$T9_DLOCKS" = "0" ] || { echo "FAIL T9a: a deadlock appeared in an apply-first schedule"; FAIL=1; }
 [ "$T9_SAMPLES" -ge 2 ] || { echo "FAIL T9a: repeated sampling never saw the bulk waiting on the key ($T9_SAMPLES samples) — it did not queue behind the apply"; FAIL=1; }
-[ "$T9_BULK_END" -ge "$T9_APPLY_END" ] || { echo "FAIL T9a: completion order broken — the bulk ended before the apply"; FAIL=1; }
+# 100ms tolerance: the two psql exits are separate processes released by the same commit; their end stamps are a coin flip at ms scale
+T9_VIS=$(grep -o 'APPLY-VISIBLE-IN-BULK [0-9]*' "$T/t9-bulk.out" | awk '{print $2}')
+echo "-- causal order: baseline before apply = $T9_BASE (control, must be 0); inside the bulk after its deletes got the key, apply's rows visible = ${T9_VIS:-none} (must be >0: the apply had COMMITTED before the bulk proceeded; an early key release would show 0)"
+[ "$T9_BASE" = "0" ] && [ "${T9_VIS:-0}" -gt 0 ] || { echo "FAIL T9a: causal order broken or control invalid — the bulk proceeded before the apply committed"; FAIL=1; }
 [ "$T9_DONE" = "1" ] || { echo "FAIL T9a: the bulk did not commit whole (done=$T9_DONE)"; FAIL=1; }
 
 echo "== T9b: bulk-first (finance's audit-chain shape, standalone) — apply gets bounded season_busy, bulk whole, re-apply ok"
