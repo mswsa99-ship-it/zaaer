@@ -11,11 +11,12 @@
  * on selected cells or a group exactly like prices, never on a past night, and they never touch a stay already booked.
  * When the server has no restrictions function yet (migration 0158 not applied) the switch and the controls stay hidden.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CalendarRange, ChevronRight, ChevronLeft, Layers, X } from "lucide-react";
 import { useBranchQuery } from "../../lib/useBranchQuery";
 import { useBranch } from "../../lib/branch";
-import { ratesApi, toArabicError, type RateCalendar, type RateCategory, type RateRestriction } from "../../lib/api";
+import { ratesApi, toArabicError, isMissingRpcFunction, type RateCalendar, type RateCategory, type RateRestriction, type SeasonRule, type SeasonPreview } from "../../lib/api";
+import { isPermissionRefusal } from "../../lib/permissionRefusal";
 import { SectionTitle, LoadingScreen, Card, ErrorBanner, LoadErrorCard, EmptyState, Badge } from "../../components/ui";
 import { Modal, Field, ActionForm, Submit, MoneyInput, NumberInput, refusedFieldBlocks } from "../../components/forms";
 import { BranchPicker } from "../../components/BranchPicker";
@@ -43,7 +44,7 @@ function restrText(r: RateRestriction): string {
 export default function AdminRates() {
   const [start, setStart] = useState(todayISO());
   const [tick, setTick] = useState(0);
-  const [mode, setMode] = useState<"rates" | "restr">("rates");
+  const [mode, setMode] = useState<"rates" | "restr" | "seasons">("rates");
   const [picked, setPicked] = useState<Map<string, Cell>>(new Map());
   const [anchor, setAnchor] = useState<Cell | null>(null);
   const [editing, setEditing] = useState(false);
@@ -69,6 +70,15 @@ export default function AdminRates() {
   const restrMap = useMemo(() => { const m = new Map<string, RateRestriction>(); for (const r of restrQ.data?.rows ?? []) m.set(`${r.category_id}|${r.night}`, r); return m; }, [restrQ.data]);
   const restrOn = restrQ.data !== null;
 
+  // seasons (قواعد للمواسم), bounded APPLY-only v1: named templates applied through the same per-night writes.
+  // A server without the seasons migration, or an account without the «rates» grant, keeps the tab hidden — the
+  // same degradation as the restrictions mode; a genuine fault surfaces.
+  const seasonsQ = useBranchQuery<{ rows: SeasonRule[] } | null>(
+    (b) => ratesApi.seasons(b).catch((e) => { if (isPermissionRefusal(e) || isMissingRpcFunction(e)) return null; throw e; }),
+    [tick], null,
+    { merge: (parts) => { const ok = parts.filter((p): p is { rows: SeasonRule[] } => !!p); return ok.length ? { rows: ok.flatMap((p) => p.rows) } : null; } });
+  const seasonsOn = seasonsQ.data !== null;
+
   if (q.loading && !cal.categories.length) return <LoadingScreen />;
   const isPast = (night: string) => night < cal.today;
   const reload = () => { setPicked(new Map()); setAnchor(null); setTick((t) => t + 1); };
@@ -89,18 +99,21 @@ export default function AdminRates() {
 
   return (
     <div>
-      <SectionTitle title="تقويم الأسعار" subtitle={mode === "restr" ? "قيود الإقامة لكل نوع وليلة: أقل مدة عند الوصول، إغلاق الوصول، وإيقاف البيع. لا تمس حجزًا قائمًا." : "الأنواع في صفوف والليالي في أعمدة. الرمادي سعر النوع الأساسي (لا سعر في التقويم). تعديل الأسعار لا يمس حجزًا قائمًا."} action={<BranchPicker allowAll />} />
-      {restrOn && (
+      <SectionTitle title="تقويم الأسعار" subtitle={mode === "seasons" ? "قوالب موسمية مسماة تُطبَّق على المدى الذي تحدده: سعر و/أو قيود إقامة. معاينة إلزامية قبل أي تطبيق؛ ما عليه قيمة مكتوبة يُترك كما هو إلا إذا اخترت الكتابة فوقه، والتطبيق لا يمس حجزًا قائمًا ولا ليلة ماضية." : mode === "restr" ? "قيود الإقامة لكل نوع وليلة: أقل مدة عند الوصول، إغلاق الوصول، وإيقاف البيع. لا تمس حجزًا قائمًا." : "الأنواع في صفوف والليالي في أعمدة. الرمادي سعر النوع الأساسي (لا سعر في التقويم). تعديل الأسعار لا يمس حجزًا قائمًا."} action={<BranchPicker allowAll />} />
+      {(restrOn || seasonsOn) && (
         <div className="mb-3 flex max-w-full flex-wrap gap-1 rounded-xl bg-rai-surface-sunken p-1 text-sm" role="tablist" data-testid="rates-modes">
-          <button type="button" role="tab" aria-selected={mode === "rates"} onClick={() => { setMode("rates"); setPicked(new Map()); setAnchor(null); }} className={`min-h-[44px] rounded-lg px-3 py-1.5 ${mode === "rates" ? "bg-rai-surface font-medium text-rai-ink shadow-sm" : "text-rai-ink-muted"}`} data-testid="rates-mode-prices">الأسعار</button>
-          <button type="button" role="tab" aria-selected={mode === "restr"} onClick={() => { setMode("restr"); setPicked(new Map()); setAnchor(null); }} className={`min-h-[44px] rounded-lg px-3 py-1.5 ${mode === "restr" ? "bg-rai-surface font-medium text-rai-ink shadow-sm" : "text-rai-ink-muted"}`} data-testid="rates-mode-restrictions">القيود</button>
+          {restrOn && <>
+            <button type="button" role="tab" aria-selected={mode === "rates"} onClick={() => { setMode("rates"); setPicked(new Map()); setAnchor(null); }} className={`min-h-[44px] rounded-lg px-3 py-1.5 ${mode === "rates" ? "bg-rai-surface font-medium text-rai-ink shadow-sm" : "text-rai-ink-muted"}`} data-testid="rates-mode-prices">الأسعار</button>
+            <button type="button" role="tab" aria-selected={mode === "restr"} onClick={() => { setMode("restr"); setPicked(new Map()); setAnchor(null); }} className={`min-h-[44px] rounded-lg px-3 py-1.5 ${mode === "restr" ? "bg-rai-surface font-medium text-rai-ink shadow-sm" : "text-rai-ink-muted"}`} data-testid="rates-mode-restrictions">القيود</button>
+          </>}
+          {seasonsOn && <button type="button" role="tab" aria-selected={mode === "seasons"} onClick={() => { setMode("seasons"); setPicked(new Map()); setAnchor(null); }} className={`min-h-[44px] rounded-lg px-3 py-1.5 ${mode === "seasons" ? "bg-rai-surface font-medium text-rai-ink shadow-sm" : "text-rai-ink-muted"}`} data-testid="rates-mode-seasons">المواسم</button>}
         </div>
       )}
       {allBranches && <div className="mb-3 rounded-xl border-2 border-dashed px-3 py-2 text-sm" role="note" data-testid="rates-readonly-note"><b>عرض جميع الفروع للقراءة فقط.</b> الأرقام أدناه كما هي في كل فرع. لتعديل سعر اضغط «فتح الفرع للتعديل» بجانب النوع، أو اختر الفرع من القائمة أعلاه.</div>}
       {q.error && <div className="mb-4">{cal.categories.length ? <ErrorBanner message={q.error} /> : <LoadErrorCard message={q.error} onRetry={q.reload} />}</div>}
       {notice && <p className="mb-4 rounded-xl bg-success-500/10 px-3 py-2 text-sm text-success-600" role="status">{notice}</p>}
 
-      <div className="mb-3 flex flex-wrap items-center gap-2">
+      {mode !== "seasons" && <div className="mb-3 flex flex-wrap items-center gap-2">
         <button type="button" className="btn-outline px-2 text-sm" onClick={() => setStart(addDaysISO(start, -14))} aria-label="الأسبوعان السابقان"><ChevronRight className="h-4 w-4" /></button>
         <button type="button" className="btn-outline text-sm" onClick={() => setStart(todayISO())}>اليوم</button>
         <button type="button" className="btn-outline px-2 text-sm" onClick={() => setStart(addDaysISO(start, 14))} aria-label="الأسبوعان التاليان"><ChevronLeft className="h-4 w-4" /></button>
@@ -112,8 +125,11 @@ export default function AdminRates() {
           <button type="button" className="btn-primary text-sm" onClick={() => setEditing(true)} data-testid="rates-edit-selected">تعديل المحدد</button>
         </>}
         {!allBranches && <button type="button" className="btn-outline text-sm" onClick={() => setGrouping(true)} disabled={!cal.categories.length}><Layers className="h-4 w-4" /> تعديل مجموعة</button>}
-      </div>
+      </div>}
 
+      {mode === "seasons" && allBranches && <p className="mb-3 rounded-xl border-2 border-dashed px-3 py-2 text-sm" role="note" data-testid="seasons-readonly-note">المواسم قوالب لفرع واحد وتُطبَّق فيه. اختر الفرع من القائمة أعلاه.</p>}
+      {mode === "seasons" && branchId && !allBranches && <SeasonsPanel branchId={branchId} categories={cal.categories} onApplied={(msg) => { setNotice(msg); reload(); }} />}
+      {mode !== "seasons" && <>
       {cal.categories.length === 0 ? (!q.error && <EmptyState icon={<CalendarRange className="h-10 w-10" />} title="لا توجد أنواع وحدات في هذا الفرع" description="أضف نوع وحدة أولًا من «أنواع الوحدات»." />) : (
         <Card className="overflow-x-auto p-0">
           <table className="border-separate border-spacing-0 text-xs" data-testid="rates-grid">
@@ -138,6 +154,7 @@ export default function AdminRates() {
       <p className="mt-3 text-[11px] text-ink-400">{mode === "restr"
         ? (!allBranches ? <>اضغط خانة لتحديدها، وShift مع الضغط لتحديد مدى في الصف نفسه. «٢+» أقل مدة إقامة عند الوصول في تلك الليلة، «✕ وصول» إغلاق الوصول، «✕ بيع» إيقاف البيع عن الليلة. القيد لا يمس حجزًا قائمًا.</> : <>«٢+» أقل مدة إقامة عند الوصول، «✕ وصول» إغلاق الوصول، «✕ بيع» إيقاف البيع.</>)
         : (!allBranches && <>اضغط خانة لتحديدها، وShift مع الضغط لتحديد مدى في الصف نفسه. «المتوفر» للعرض: الوحدات الفعّالة ناقص الحجوزات المؤكدة والمقيمة تلك الليلة. الأسبوعي والشهري والحد الأدنى في «أنواع الوحدات»؛ التأمين في إعدادات الفرع.</>)}</p>
+      </>}
 
       <Modal open={editing} title={mode === "restr" ? `تعديل قيود المحدد (${selection.length})` : `تعديل المحدد (${selection.length})`} onClose={() => setEditing(false)}>
         {editing && branchId && mode === "rates" && <EditSelection branchId={branchId} cells={selection} categories={cal.categories} onDone={(n) => { setEditing(false); setNotice(`حُدِّثت الخانات: ${n}.`); reload(); }} />}
@@ -437,5 +454,176 @@ function GroupEdit({ branchId, today, categories, onDone }: { branchId: string; 
       <div className="mt-3"><Field label="ملاحظة (اختياري)"><input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="مثال: أسعار رمضان" /></Field></div>
       <Submit label={mode === "clear" ? "إرجاع للأساسي" : "تطبيق"} />
     </ActionForm>
+  );
+}
+
+/** the season's payload in one readable line */
+function seasonPayloadText(s: SeasonRule): string {
+  const parts: string[] = [];
+  if (s.price_halalas != null) parts.push(`السعر ${sar(s.price_halalas)}`);
+  if (s.min_stay != null) parts.push(`أقل إقامة ${s.min_stay === 2 ? "ليلتان" : `${s.min_stay} ليالٍ`}`);
+  if (s.closed_to_arrival) parts.push("إغلاق الوصول");
+  if (s.stop_sell) parts.push("إيقاف البيع");
+  return parts.join("، ");
+}
+
+/** «المواسم» (bounded APPLY-only v1): named templates; applying one goes through the same per-night writes as a
+ *  manual group edit, only ever after a mandatory preview whose counts the server rechecks before writing. */
+function SeasonsPanel({ branchId, categories, onApplied }: { branchId: string; categories: RateCategory[]; onApplied: (msg: string) => void }) {
+  const [tick, setTick] = useState(0);
+  const q = useBranchQuery<{ rows: SeasonRule[] }>((b) => ratesApi.seasons(b), [tick], { rows: [] });
+  const [creating, setCreating] = useState(false);
+  const [applying, setApplying] = useState<SeasonRule | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const reload = () => setTick((t) => t + 1);
+  const catName = (id: string) => categories.find((c) => c.id === id)?.name ?? "نوع محذوف";
+  async function del(s: SeasonRule) {
+    setError(null); setDeleting(s.id);
+    try { await ratesApi.seasonDelete(s.id); onApplied(`حُذف قالب الموسم «${s.name}» (قالب فقط، لم تتغيّر أي قيمة في التقويم).`); }
+    catch (e) { setError(toArabicError(e)); }
+    finally { setDeleting(null); }
+  }
+  return (
+    <Card className="p-4" data-testid="seasons-panel">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-semibold text-rai-ink">قوالب المواسم</h3>
+        <button type="button" className="btn-primary text-sm" onClick={() => setCreating(true)} data-testid="seasons-new">موسم جديد</button>
+      </div>
+      {q.error && <div className="mb-2"><ErrorBanner message={q.error} /></div>}
+      {error && <p className="mb-2 text-sm text-rai-danger" role="alert">{error}</p>}
+      {!q.error && q.data.rows.length === 0 && <EmptyState icon={<CalendarRange className="h-8 w-8" />} title="لا قوالب مواسم بعد" description="أنشئ قالبًا باسم موسم (مثال: رمضان، الإجازة الصيفية) يحمل سعرًا و/أو قيود إقامة، ثم طبّقه على مداه بعد معاينة إلزامية." />}
+      <ul className="space-y-2">
+        {q.data.rows.map((s) => (
+          <li key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-rai-line px-3 py-2 text-sm" data-testid="season-row">
+            <span className="font-medium text-rai-ink">{s.name}</span>
+            <span dir="ltr" className="text-xs text-rai-ink-muted">{s.from_date} ← {s.to_date}</span>
+            <span className="text-xs text-rai-ink-muted">{s.category_ids ? s.category_ids.map(catName).join("، ") : "كل الأنواع"} · {s.weekdays ? s.weekdays.map((d) => DAY_NAMES[d]).join("، ") : "كل الأيام"}</span>
+            <span className="text-xs text-rai-ink">{seasonPayloadText(s)}</span>
+            {!s.enabled && <Badge>معطّل</Badge>}
+            <div className="ms-auto flex gap-2">
+              <button type="button" className="btn-outline px-2 py-1 text-xs" onClick={() => setApplying(s)} data-testid="season-apply">معاينة وتطبيق</button>
+              <button type="button" className="btn-ghost px-2 py-1 text-xs text-rai-danger" disabled={deleting === s.id} onClick={() => del(s)} data-testid="season-delete">حذف</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <Modal open={creating} title="موسم جديد" onClose={() => setCreating(false)} wide>
+        {creating && <SeasonCreate branchId={branchId} categories={categories} onDone={() => { setCreating(false); onApplied("أُنشئ قالب الموسم. لم تتغيّر أي قيمة في التقويم؛ طبّقه بعد المعاينة."); reload(); }} />}
+      </Modal>
+      <Modal open={!!applying} title={applying ? `تطبيق الموسم «${applying.name}»` : ""} onClose={() => setApplying(null)} wide>
+        {applying && <SeasonApply season={applying} onDone={(msg) => { setApplying(null); onApplied(msg); reload(); }} />}
+      </Modal>
+    </Card>
+  );
+}
+
+/** «موسم جديد»: the template only. It changes nothing until it is applied, so saving it needs no preview. */
+function SeasonCreate({ branchId, categories, onDone }: { branchId: string; categories: RateCategory[]; onDone: () => void }) {
+  const [name, setName] = useState("");
+  const [from, setFrom] = useState(todayISO()); const [to, setTo] = useState(addDaysISO(todayISO(), 30));
+  const [types, setTypes] = useState<Set<string>>(new Set());
+  const [days, setDays] = useState<Set<number>>(new Set());
+  const [price, setPrice] = useState<number | null>(null);
+  const [minStay, setMinStay] = useState<number | null>(null); const [cta, setCta] = useState(false); const [ss, setSs] = useState(false);
+  const [reason, setReason] = useState("");
+  const flip = <T,>(s: Set<T>, v: T) => { const n = new Set(s); if (n.has(v)) n.delete(v); else n.add(v); return n; };
+  return (
+    <ActionForm onSubmit={async () => {
+      if (!name.trim()) throw new Error("VALIDATION: season_name");
+      if (to < from) throw new Error("VALIDATION: season_dates");
+      if (minStay != null && minStay < 2) throw new Error("VALIDATION: min_stay");
+      if (price == null && minStay == null && !cta && !ss) throw new Error("VALIDATION: season_payload");
+      await ratesApi.seasonSave({ branch_id: branchId, name: name.trim(), from_date: from, to_date: to,
+        category_ids: types.size ? [...types] : null, weekdays: days.size ? [...days] : null,
+        price_halalas: price, min_stay: minStay, closed_to_arrival: cta || null, stop_sell: ss || null, reason: reason.trim() || undefined });
+      onDone();
+    }}>
+      <Field label="اسم الموسم"><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="مثال: رمضان" data-testid="season-name" /></Field>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <Field label="من"><input type="date" className="input" dir="ltr" value={from} onChange={(e) => setFrom(e.target.value)} data-testid="season-from" /></Field>
+        <Field label="إلى"><input type="date" className="input" dir="ltr" value={to} onChange={(e) => setTo(e.target.value)} data-testid="season-to" /></Field>
+      </div>
+      <fieldset className="mt-3">
+        <legend className="label">الأنواع</legend>
+        <p className="mb-1.5 text-xs text-rai-ink-muted">بلا اختيار: كل أنواع الفرع.</p>
+        <div className="flex flex-wrap gap-2">
+          {categories.map((c) => (
+            <label key={c.id} className={`flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-sm ${types.has(c.id) ? "border-rai-action bg-rai-sky-tint text-rai-ink" : "border-rai-line text-rai-ink-muted"}`}>
+              <input type="checkbox" className="h-4 w-4 accent-brand-600" checked={types.has(c.id)} onChange={() => setTypes(flip(types, c.id))} />{c.name}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <fieldset className="mt-3">
+        <legend className="label">أيام الأسبوع</legend>
+        <p className="mb-1.5 text-xs text-rai-ink-muted">بلا اختيار: كل الأيام.</p>
+        <div className="flex flex-wrap gap-1.5">
+          {DAY_NAMES.map((n, i) => (
+            <button key={n} type="button" aria-pressed={days.has(i)} onClick={() => setDays(flip(days, i))}
+              className={`rounded-lg border px-2.5 py-1 text-xs ${days.has(i) ? "border-rai-action bg-rai-sky-tint font-medium text-rai-ink" : "border-rai-line text-rai-ink-muted"}`}>{n}</button>
+          ))}
+        </div>
+      </fieldset>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <Field label="السعر (اختياري)"><MoneyInput valueHalalas={price} onChange={setPrice} placeholder="يُترك فارغًا: لا يغيّر الأسعار" /></Field>
+        <div><RestrictionFields minStay={minStay} setMinStay={setMinStay} cta={cta} setCta={setCta} ss={ss} setSs={setSs} /></div>
+      </div>
+      <p className="mt-3 rounded-xl bg-rai-surface-sunken px-3 py-2 text-xs text-rai-ink-muted">القالب لا يغيّر شيئًا بنفسه؛ تطبيقه يحتاج معاينة إلزامية بعدها. القيود والسعر تُطبَّق معًا على كل ليالي المدى والأنواع المختارة، ولا تمس حجزًا قائمًا ولا ليلة ماضية.</p>
+      <div className="mt-3"><Field label="ملاحظة (اختياري)"><input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="مثال: أسعار الموسم المعتمدة" /></Field></div>
+      <Submit label="حفظ القالب" />
+    </ActionForm>
+  );
+}
+
+/** «معاينة وتطبيق»: the manager always confirms numbers from a fresh preview; the server recomputes them under locks
+ *  and refuses the write if the calendar moved in between (VALIDATION: preview_stale — the dialog then re-previews). */
+function SeasonApply({ season, onDone }: { season: SeasonRule; onDone: (msg: string) => void }) {
+  const [overwrite, setOverwrite] = useState(false);
+  const [reason, setReason] = useState("");
+  const [tick, setTick] = useState(0);
+  const [preview, setPreview] = useState<SeasonPreview | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true; setLoading(true); setError(null);
+    ratesApi.seasonPreview({ season_id: season.id, overwrite })
+      .then((p) => { if (live) setPreview(p); })
+      .catch((e) => { if (live) { setPreview(null); setError(toArabicError(e)); } })
+      .finally(() => { if (live) setLoading(false); });
+    return () => { live = false; };
+  }, [season.id, overwrite, tick]);
+  return (
+    <div>
+      <p className="mb-3 rounded-xl bg-rai-surface-sunken px-3 py-2 text-xs text-rai-ink-muted">
+        يُطبَّق «{seasonPayloadText(season)}» على المدى <span dir="ltr">{season.from_date} ← {season.to_date}</span>. النتيجة مطابقة لتعديل مجموعة يدوي بالقيم نفسها، ويُسجَّل التطبيق باسم الموسم. لا يمس حجزًا قائمًا ولا ليلة ماضية.
+      </p>
+      {loading && <p className="mb-3 text-sm text-rai-ink-muted" role="status">تُحسب المعاينة…</p>}
+      {error && <p className="mb-3 text-sm text-rai-danger" role="alert">{error}</p>}
+      {preview && !loading && (
+        <div className="mb-3 rounded-xl border border-rai-line px-3 py-2 text-sm" data-testid="season-preview">
+          <p>سيُكتب <b data-testid="season-preview-total">{preview.would_write}</b> خانة، منها <b data-testid="season-preview-change">{preview.change}</b> خانة يغيّرها الموسم مباشرة.</p>
+          <p data-testid="season-preview-conflicts-line">
+            خانات عليها قيم مكتوبة تختلف عن الموسم: <b data-testid="season-preview-conflicts">{preview.conflicts}</b>
+            {preview.conflicts > 0 && (preview.overwrite ? " — ستُكتب فوقها لأنك اخترت الكتابة فوق القيم." : " — ستُترك كما هي ولا تدخل في المجموع.")}
+          </p>
+        </div>
+      )}
+      {preview && !loading && (
+        <ActionForm onSubmit={async () => {
+          try {
+            const r = await ratesApi.seasonApply({ season_id: season.id, overwrite, expected_digest: preview.digest, reason: reason.trim() || undefined });
+            onDone(`طُبِّق الموسم «${season.name}»: كُتبت ${r.cells} خانة${r.conflicts_skipped ? `، وتُركت ${r.conflicts_skipped} خانة عليها قيم مكتوبة` : ""}.`);
+          } catch (e) {
+            setTick((t) => t + 1);   // the calendar moved: show the fresh preview before any retry
+            throw e;
+          }
+        }}>
+          <label className="mb-3 flex items-center gap-1.5 text-sm"><input type="checkbox" className="h-4 w-4 accent-brand-600" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} data-testid="season-overwrite" /> الكتابة فوق الخانات التي عليها قيم مكتوبة</label>
+          <Field label="ملاحظة (اختياري)"><input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="مثال: تطبيق أسعار الموسم" /></Field>
+          <div className="mt-5"><Submit label="تأكيد التطبيق" /></div>
+        </ActionForm>
+      )}
+    </div>
   );
 }

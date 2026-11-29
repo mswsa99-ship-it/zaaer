@@ -130,6 +130,14 @@ const ERROR_AR: Record<string, string> = {
 
 export const VALIDATION_AR: Record<string, string> = {
   trace: "رمز التتبع غير صحيح: 8 أحرف وأرقام، مثل K7Q2M9XA.",
+  // seasons (قواعد للمواسم): the template needs a name, a forward date range and at least one value;
+  // a stale preview is re-shown, never applied
+  season_name: "اكتب اسم الموسم.",
+  season_dates: "تاريخ النهاية لا يسبق تاريخ البداية.",
+  season_payload: "أضف قيمة واحدة على الأقل للقالب: سعرًا أو قيد إقامة.",
+  preview: "المعاينة إلزامية قبل التطبيق.",
+  preview_stale: "تغيّرت خانات التقويم بعد هذه المعاينة؛ راجع المعاينة المحدّثة ثم أكّد التطبيق.",
+  season_busy: "تعديلات أسعار أخرى جارية الآن؛ أعد المحاولة بعد لحظات.",
   // 0052: the AI guard and the WhatsApp contact alert
   early_departure: "اختر: تقصير الإقامة أو إبقاء الليالي مدفوعة.",
   ai_guard: "حدود إيقاف المساعد خارج نطاقها: التكرار 2–20، الرسائل 3–200 خلال 1–120 دقيقة، التوكنز 1000–1000000.",
@@ -970,6 +978,8 @@ export interface DiscountReport {
 /** 0158: the server build without migration 0158 has no fn_rate_restrictions — probe once per session and degrade silently */
 let restrictionsSupported: boolean | null = null;
 const isMissingRestrictionsFn = (e: unknown) => { const m = (e as { message?: string; code?: string }) ?? {}; return m.code === "PGRST202" || /could not find the function|function .* does not exist/i.test(m.message ?? ""); };
+/** the same absent-function test, exported so a newer optional RPC (seasons) degrades like restrictions without duplicating the regex */
+export const isMissingRpcFunction = isMissingRestrictionsFn;
 
 export const ratesApi = {
   calendar: (branchId: string, from: string, to: string) => rpc<RateCalendar>("fn_rate_calendar", { p_branch: branchId, p_from: from, p_to: to }),
@@ -989,7 +999,26 @@ export const ratesApi = {
   /** decision 36: filters by staff, source, unit type and «بعد الوصول»; every argument is named so the server resolves the one function */
   discounts: (branchId: string, from: string, to: string, filters: ReportFilters = {}) => rpc<DiscountReport>("fn_reports_discounts", { p_branch: branchId, p_from: from, p_to: to, p_filters: filters }),
   capacityImpact: (categoryId: string, maxCapacity: number) => rpc<Array<{ id: string; internal_ref: string; check_in: string; check_out: string; guests: number; status: string }>>("fn_category_capacity_impact", { p_category: categoryId, p_max_capacity: maxCapacity }),
+  /** seasons (قواعد للمواسم), bounded APPLY-only v1: named templates over the same per-night writes; the apply goes
+   *  through the existing set RPCs and must carry the counts of the preview the manager confirmed (the server aborts on drift) */
+  seasons: (branchId: string) => rpc<{ rows: SeasonRule[] }>("fn_seasons", { p_branch: branchId }),
+  seasonSave: (p: { id?: string; branch_id: string; name: string; category_ids?: string[] | null; from_date: string; to_date: string; weekdays?: number[] | null; min_stay?: number | null; closed_to_arrival?: boolean | null; stop_sell?: boolean | null; price_halalas?: number | null; enabled?: boolean; reason?: string }) =>
+    rpc<{ ok: boolean; id: string }>("fn_season_save", { p }),
+  seasonDelete: (id: string, reason?: string) => rpc<{ ok: boolean }>("fn_season_delete", { p: { id, reason } }),
+  seasonPreview: (p: { season_id: string; overwrite?: boolean }) => rpc<SeasonPreview>("fn_season_preview", { p }),
+  seasonApply: (p: { season_id: string; overwrite?: boolean; expected_digest: string; reason?: string }) =>
+    rpc<{ ok: boolean; cells: number; rows_changed: number; conflicts_skipped: number }>("fn_season_apply", { p }),
 };
+
+/** a season template (قواعد للمواسم): null category_ids = every active unit type of the branch; null weekdays = every day */
+export interface SeasonRule {
+  id: string; name: string; category_ids: string[] | null; from_date: string; to_date: string; weekdays: number[] | null;
+  min_stay: number | null; closed_to_arrival: boolean | null; stop_sell: boolean | null; price_halalas: number | null; enabled: boolean;
+}
+export interface SeasonPreview {
+  change: number; conflicts: number; would_write: number; overwrite: boolean; digest: string;
+  conflict_sample: Array<{ category_id: string; night: string; conflict: boolean }>;
+}
 
 /** 0075: a unit's licence number, as fn_room_licenses returns it */
 export interface RoomLicense { room_id: string; license_number: string; updated_at: string }

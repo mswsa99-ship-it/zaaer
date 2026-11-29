@@ -209,3 +209,10 @@ echo "== running stay restrictions tests (0158)"
 run_tests tests/sql/rate_restrictions_tests.sql
 echo "== running negative-value tests (plan 4.10, 0161 guard)"
 run_tests tests/sql/negative_values_4_10_tests.sql
+
+echo "== running season templates tests (0163: templates, preview-confirmed apply, conflicts, drift)"
+run_tests tests/sql/season_templates_tests.sql
+echo "== running rate-key coverage gate with negative controls (0164: triggers, key lines, plain writers)"
+run_tests tests/sql/rate_key_coverage_0164_tests.sql
+echo "== running branch-key race harness (0164: writer matrix, isolation, denials, bounded refusals; real sessions)"
+bash tests/sql/branch_key_race.sh "$DB"

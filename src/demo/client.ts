@@ -567,6 +567,37 @@ const guestCtx = {
   createVoucher: (p: Row) => rpcs.fn_create_voucher({ p }),
   atomically: <V,>(fn: () => V): V => atomically(fn),
 };
+// seasons (قواعد للمواسم), bounded APPLY-only v1: the cells of a template, clamped to >= today, each with two flags,
+// same rule as the server draft: conflict (an explicit value on the night differs from the season's) and would_change
+// (the write would actually change something). Whole-cell semantics; preview counts only cells that would change.
+const seasonPlan = (s: Row) => {
+  const today = branchToday();
+  const d0 = s.from_date >= today ? s.from_date : today;
+  if (s.to_date < d0) throw new Error("VALIDATION: past_range");
+  const cats = T("room_categories").filter((c) => c.branch_id === s.branch_id && !c.archived_at && (!s.category_ids || (s.category_ids as string[]).includes(c.id)));
+  const wd: number[] | null = Array.isArray(s.weekdays) && s.weekdays.length ? (s.weekdays as number[]) : null;
+  const nights = [...nightsBetween(d0, s.to_date), s.to_date].filter((d) => !wd || wd.includes(new Date(d + "T00:00:00Z").getUTCDay()));
+  const cells: Array<{ category_id: string; night: string; conflict: boolean; would_change: boolean; price_halalas: number | null; min_stay: number | null; closed_to_arrival: boolean | null; stop_sell: boolean | null }> = [];
+  for (const night of nights) for (const c of cats) {
+    const rc = T("rate_calendar").find((x) => x.category_id === c.id && x.night === night);
+    const rr = T("rate_restrictions").find((x) => x.category_id === c.id && x.night === night);
+    const conflict = (s.price_halalas != null && rc?.price_halalas != null && rc.price_halalas !== s.price_halalas)
+      || (s.min_stay != null && rr?.min_stay != null && rr.min_stay !== s.min_stay)
+      || (typeof s.closed_to_arrival === "boolean" && !!rr?.closed_to_arrival && rr.closed_to_arrival !== s.closed_to_arrival)
+      || (typeof s.stop_sell === "boolean" && !!rr?.stop_sell && rr.stop_sell !== s.stop_sell);
+    const would_change = (s.price_halalas != null && (rc?.price_halalas ?? null) !== s.price_halalas)
+      || (s.min_stay != null && (rr?.min_stay ?? null) !== s.min_stay)
+      || (typeof s.closed_to_arrival === "boolean" && (rr?.closed_to_arrival ?? false) !== s.closed_to_arrival)
+      || (typeof s.stop_sell === "boolean" && (rr?.stop_sell ?? false) !== s.stop_sell);
+    cells.push({ category_id: c.id, night, conflict, would_change, price_halalas: rc?.price_halalas ?? null, min_stay: rr?.min_stay ?? null, closed_to_arrival: rr?.closed_to_arrival ?? null, stop_sell: rr?.stop_sell ?? null });
+  }
+  return cells;
+};
+/** the exact current state the manager confirms (mirrors the server's md5 over the ordered rows; the demo uses the
+ *  rows' JSON, which is equally binding inside the demo): flags AND current values of every target cell, so an
+ *  equal-count change of values or of which cells would change is still a different fingerprint */
+const seasonFingerprint = (s: Row) => JSON.stringify(seasonPlan(s));
+
 const rpcs: Record<string, (a: any) => any> = {
   fn_authorize_export: () => undefined,
   fn_owner_save_permission_draft: () => { throw new Error("Draft-only preview: no server persistence in demo"); },
@@ -789,6 +820,70 @@ const rpcs: Record<string, (a: any) => any> = {
     }
     if (changed) { emit("rate_restrictions"); audit(p.branch_id, "rates.restrictions_updated", "rate_restrictions", p.branch_id, { before: { cells: before, more: Math.max(changed - 400, 0) }, after: { changed, min_stay: setMin ? Number(p.min_stay) : clearMin ? null : undefined, closed_to_arrival: setCTA ? !!p.closed_to_arrival : undefined, stop_sell: setSS ? !!p.stop_sell : undefined, clear, from: p.from ?? null, to: p.to ?? null, cells: Array.isArray(p.cells) }, reason: p.reason ?? null }); }
     return { ok: true, changed, matched: cells.length }; },
+  // seasons (قواعد للمواسم), bounded APPLY-only v1: named templates; APPLY writes through the existing set RPCs
+  // with exact cells, so the nightly rows and their audit lines are identical to the equivalent manual group edit.
+  fn_seasons: ({ p_branch }) => { requireCap("rates"); requireBranch(p_branch);
+    return { rows: T("season_rules").filter((s) => s.branch_id === p_branch).sort((a, b) => String(a.from_date).localeCompare(String(b.from_date)) || String(a.name).localeCompare(String(b.name)))
+      .map((s) => ({ id: s.id, name: s.name, category_ids: s.category_ids ?? null, from_date: s.from_date, to_date: s.to_date, weekdays: s.weekdays ?? null, min_stay: s.min_stay ?? null, closed_to_arrival: s.closed_to_arrival ?? null, stop_sell: s.stop_sell ?? null, price_halalas: s.price_halalas ?? null, enabled: s.enabled !== false })) }; },
+  fn_season_save: ({ p }) => { requireCap("rates"); requireBranch(p.branch_id);
+    const name = String(p.name ?? "").trim(); if (!name) throw new Error("VALIDATION: name");
+    if (!p.from_date || !p.to_date || p.to_date < p.from_date || nightsBetween(p.from_date, p.to_date).length > 731) throw new Error("VALIDATION: range");
+    const cats: string[] | null = Array.isArray(p.category_ids) && p.category_ids.length ? p.category_ids : null;
+    if (cats) for (const id of cats) { const c = byId("room_categories", id); if (!c || c.branch_id !== p.branch_id || c.archived_at) throw new Error("BRANCH_MISMATCH: category"); }
+    const wd: number[] | null = Array.isArray(p.weekdays) && p.weekdays.length ? p.weekdays.map(Number) : null;
+    if (wd && wd.some((w) => !Number.isInteger(w) || w < 0 || w > 6)) throw new Error("VALIDATION: weekdays");
+    const minStay = p.min_stay != null && p.min_stay !== "" ? Number(p.min_stay) : null;
+    if (minStay != null && (!Number.isInteger(minStay) || minStay < 2)) throw new Error("VALIDATION: min_stay");
+    const price = p.price_halalas != null && p.price_halalas !== "" ? Number(p.price_halalas) : null;
+    if (price != null && !(price > 0)) throw new Error("VALIDATION: amount");
+    const cta = typeof p.closed_to_arrival === "boolean" ? p.closed_to_arrival : null;
+    const ss = typeof p.stop_sell === "boolean" ? p.stop_sell : null;
+    if (minStay == null && cta == null && ss == null && price == null) throw new Error("VALIDATION: payload");
+    const store = T("season_rules"); const id = p.id || uid();
+    const existing = p.id ? store.find((x) => x.id === p.id) : null;
+    if (p.id && !existing) throw new Error("VALIDATION: season");
+    const row: Row = existing ?? { id, organization_id: ORG, branch_id: p.branch_id, created_at: nowISO() };
+    Object.assign(row, { name, category_ids: cats, from_date: p.from_date, to_date: p.to_date, weekdays: wd, min_stay: minStay, closed_to_arrival: cta, stop_sell: ss, price_halalas: price, enabled: p.enabled !== false, updated_by: staffId(), updated_at: nowISO() });
+    if (!existing) store.push(row);
+    emit("season_rules"); audit(p.branch_id, "seasons.saved", "season_rules", id, { before: existing ? { name: existing.name } : {}, after: { name, created: !existing }, reason: p.reason?.trim() || null });
+    return { ok: true, id }; },
+  fn_season_delete: ({ p }) => { requireCap("rates");
+    const store = T("season_rules"); const i = store.findIndex((x) => x.id === p.id); if (i < 0) throw new Error("VALIDATION: season");
+    const old = store[i]; requireBranch(old.branch_id); store.splice(i, 1);
+    emit("season_rules"); audit(old.branch_id, "seasons.deleted", "season_rules", old.id, { before: { name: old.name, from_date: old.from_date, to_date: old.to_date }, after: {}, reason: p.reason?.trim() || null });
+    return { ok: true }; },
+  fn_season_preview: ({ p }) => {
+    const s = T("season_rules").find((x) => x.id === p.season_id); if (!s || s.enabled === false) throw new Error("VALIDATION: season");
+    requireCap("rates"); requireBranch(s.branch_id);
+    const overwrite = p.overwrite === true;
+    const cells = seasonPlan(s);
+    const change = cells.filter((c) => c.would_change && !c.conflict).length, conflicts = cells.filter((c) => c.conflict).length;
+    const wouldWrite = change + (overwrite ? conflicts : 0);
+    if (wouldWrite > 5000) throw new Error("VALIDATION: too_many_cells");   // the shared write RPCs' own cap; shorten the range
+    return { change, conflicts, would_write: wouldWrite, overwrite, digest: seasonFingerprint(s), conflict_sample: cells.filter((c) => c.conflict).slice(0, 20) }; },
+  fn_season_apply: ({ p }) => {
+    const s = T("season_rules").find((x) => x.id === p.season_id); if (!s || s.enabled === false) throw new Error("VALIDATION: season");
+    requireCap("rates"); requireBranch(s.branch_id);
+    const overwrite = p.overwrite === true;
+    if (seasonFingerprint(s) !== String(p.expected_digest ?? "")) throw new Error("VALIDATION: preview_stale");   // exact-state binding: values and cells, not counts
+    const cells = seasonPlan(s);
+    const conflicts = cells.filter((c) => c.conflict).length;
+    const write = cells.filter((c) => (c.would_change && !c.conflict) || (c.conflict && overwrite));
+    if (!write.length) throw new Error("VALIDATION: cells");
+    if (write.length > 5000) throw new Error("VALIDATION: too_many_cells");
+    const cellArg = write.map((c) => ({ category_id: c.category_id, night: c.night }));
+    const reason = p.reason?.trim() ? p.reason.trim() : `موسم: ${s.name}`;
+    let wrote = 0;
+    if (s.price_halalas != null) wrote += rpcs.fn_rate_calendar_set({ p: { branch_id: s.branch_id, cells: cellArg, price_halalas: s.price_halalas, reason } }).changed;
+    if (s.min_stay != null || typeof s.closed_to_arrival === "boolean" || typeof s.stop_sell === "boolean") {
+      const rr: Row = { branch_id: s.branch_id, cells: cellArg, reason };
+      if (s.min_stay != null) rr.min_stay = s.min_stay;
+      if (typeof s.closed_to_arrival === "boolean") rr.closed_to_arrival = s.closed_to_arrival;
+      if (typeof s.stop_sell === "boolean") rr.stop_sell = s.stop_sell;
+      wrote += rpcs.fn_rate_restrictions_set({ p: rr }).changed;
+    }
+    audit(s.branch_id, "seasons.applied", "season_rules", s.id, { before: { name: s.name, from_date: s.from_date, to_date: s.to_date }, after: { name: s.name, cells: write.length, rows_changed: wrote, overwrite, conflicts_skipped: overwrite ? 0 : conflicts }, reason: p.reason?.trim() || null });
+    return { ok: true, cells: write.length, rows_changed: wrote, conflicts_skipped: overwrite ? 0 : conflicts }; },
   fn_category_capacity_impact: ({ p_category, p_max_capacity }) => { requireCap("definitions"); const c = byId("room_categories", p_category); if (!c) throw new Error("NOT_FOUND"); requireBranch(c.branch_id); return capacityImpact(c.id, Number(p_max_capacity)); },
   fn_staff_quote: ({ p_branch, p_category, p_check_in, p_check_out, p_nightly_override, p_discount_halalas }) => !(can("res.create") || can("rates") || can("stay.extend") || can("room.assign")) ? null : quote(p_branch, p_category, p_check_in, p_check_out, p_nightly_override, p_discount_halalas ?? 0),
   fn_available_rooms: ({ p_branch, p_from, p_to, p_category, p_exclude_reservation }) => T("rooms").filter((r) => r.branch_id === p_branch && myBranches().includes(p_branch) && r.is_active && !r.archived_at && !["blocked", "out_of_service", "maintenance"].includes(r.status) && (!p_category || r.category_id === p_category) && roomAvailable(r.id, p_from, p_to, p_exclude_reservation)).map((r) => ({ room_id: r.id, room_number: r.room_number, category_id: r.category_id, category_name: byId("room_categories", r.category_id)?.name_ar, status: r.status, cleanliness: r.cleanliness, block_name: byId("blocks", r.block_id)?.name ?? null, floor_name: byId("floors", r.floor_id)?.name ?? null })).sort((a, b) => a.room_number.localeCompare(b.room_number, "en", { numeric: true })),

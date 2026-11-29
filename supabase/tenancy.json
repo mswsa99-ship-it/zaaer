@@ -266,6 +266,9 @@
     "rate_restrictions": {
       "scope": "branch"
     },
+    "season_rules": {
+      "scope": "branch"
+    },
     "registration_sessions": {
       "scope": "branch",
       "via": "reservations"
