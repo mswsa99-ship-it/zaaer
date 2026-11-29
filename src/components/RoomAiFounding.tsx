@@ -15,6 +15,7 @@ import { alreadyExists, getRoomAiProvider, uniqueProblems } from "../lib/roomAi/
 import { createOpGuard, runBatch, type Outcome } from "../lib/roomAi/batch";
 import { loadSnapshot, writeItem } from "../lib/roomAi/write";
 import { emptySnapshot, type DraftItem, type Finding, type FieldSpec, type Snapshot, type StepId } from "../lib/roomAi/types";
+import { PlainNumberInput, refusedFieldBlocks } from "./forms";
 import "../roomaiFounding.css";
 
 const SEV: Record<Finding["severity"], string> = { risk: "خطر", warn: "تنبيه", note: "ملاحظة" };
@@ -29,7 +30,7 @@ function FieldInput({ f, value, onChange }: { f: FieldSpec; value: DraftItem["va
     <label className="rfo-label">{f.label}
       {f.type === "textarea" ? <textarea className="rfo-in" rows={f.key === "content_ar" ? 4 : 2} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />
         : f.type === "select" ? <select className="rfo-in" value={String(value ?? "")} onChange={(e) => onChange(e.target.value)}>{Object.entries(f.options ?? {}).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
-        : f.type === "number" || f.type === "money_sar" ? <input className="rfo-in" type="number" inputMode="decimal" min={0} dir="ltr" placeholder={f.type === "money_sar" ? "اكتب المبلغ" : undefined} value={value == null ? "" : String(value)} onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))} />
+        : f.type === "number" || f.type === "money_sar" ? <PlainNumberInput className="rfo-in" inputMode="decimal" min={0} dir="ltr" placeholder={f.type === "money_sar" ? "اكتب المبلغ" : undefined} value={value == null ? "" : String(value)} onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))} />
         : <input className="rfo-in" dir={f.ltr ? "ltr" : undefined} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />}
       {f.hint && <span className="rfo-muted">{f.hint}</span>}
     </label>
@@ -77,6 +78,7 @@ export function RoomAiFounding() {
 
   async function propose() {
     if (!branch || busy) return;
+    if (refusedFieldBlocks(setBatchNote)) return;   // 4.10: a negative still on screen is corrected first
     const token = guard.next(); const b = branch; const st = step;
     setBusy(true); setResults({}); setBatchNote(null);
     try {
@@ -89,6 +91,7 @@ export function RoomAiFounding() {
   }
   async function applyConfirmed() {
     if (!branch || !branchId || !profile || !canWrite || lock.busy) return;
+    if (refusedFieldBlocks(setBatchNote)) return;
     const b = branch; const st = step; const items = ready; const who = profile;
     guard.bump(); setBusy(true); setBatchNote(null);
     try {
@@ -130,7 +133,8 @@ export function RoomAiFounding() {
       <div className="rfo-card">
         <div className="rfo-row"><span className="rfo-title">{STEP_INFO[step].label}</span><Link className="rfo-muted" to={STEP_INFO[step].path}>افتح الصفحة</Link></div>
         <p className="rfo-muted">{STEP_INFO[step].what}</p>
-        {(STEP_INFO[step].ask ?? []).map((a) => <label key={a.key} className="rfo-label">{a.label}<input className="rfo-in" type="number" min={0} max={40} dir="ltr" value={answers[a.key] ?? ""} onChange={(e) => setAnswers({ ...answers, [a.key]: Number(e.target.value) })} /></label>)}
+        {(STEP_INFO[step].ask ?? []).map((a) => <label key={a.key} className="rfo-label">{a.label}<PlainNumberInput className="rfo-in" min={0} max={40} dir="ltr" value={answers[a.key] ?? ""} onChange={(e) => setAnswers({ ...answers, [a.key]: Number(e.target.value) })} /></label>)}
+        {!drafts && batchNote && <p className="rfo-warn" role="alert" data-testid="rfo-batch-note">{batchNote}</p>}
         <div className="rfo-row"><button className="rfo-btn rfo-btn-ai" disabled={busy || !branchId || !canWrite} onClick={propose} data-testid="rfo-propose"><Sparkles className="h-4 w-4" /> {drafts ? "أعد الاقتراح" : "اقترح لهذه الخطوة"}</button></div>
       </div>
 

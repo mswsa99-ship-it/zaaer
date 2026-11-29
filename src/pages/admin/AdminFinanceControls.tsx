@@ -5,6 +5,8 @@ import { Card, ErrorBanner, LoadingScreen, SectionTitle } from "../../components
 import { ROLE_LABELS } from "../../lib/types";
 import { EXPENSE_ROLES, FINANCE_FIELDS, parseFinanceThreshold, type FinanceControls } from "../../lib/financeControls";
 
+import { NegativeNote } from "../../components/forms";
+import { hasNegativeSign } from "../../lib/validation";
 export default function AdminFinanceControls() {
   const { profile } = useAuth();
   const [data, setData] = useState<FinanceControls | null>(null);
@@ -51,6 +53,7 @@ export default function AdminFinanceControls() {
     <span className="font-medium">{label}</span>
     <input className="input w-full" aria-label={label} inputMode="numeric" value={values[k] ?? ""} disabled={busy || k === "operational_refund_threshold_halalas"}
       onChange={e => { setValues(v => ({ ...v, [k]: e.target.value })); setSaved(false); }} />
+    <NegativeNote show={hasNegativeSign(values[k] ?? "")} />
     {hint && <span className="block text-ink-600">{hint}</span>}
   </label>;
   return <div className="space-y-5">

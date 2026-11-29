@@ -119,6 +119,9 @@ export function numericText(s: string, opts: { decimals?: boolean } = {}): strin
   return opts.decimals ? d.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1") : d.replace(/\D/g, "");
 }
 
+/** 4.10: a minus sign in what was typed into a number field (hyphen, minus, en dash, fullwidth forms): the field drops it, and says so. */
+export function hasNegativeSign(s: string): boolean { return /[-\u2212\u2013\uFE63\uFF0D]/.test(s); }
+
 /** 0057 (FRONT-16): one repeated digit, or a straight run up or down («1234», «9876», «8901») */
 export function weakKeyboxCode(c: string): boolean {
   if (c.length < 2) return false;

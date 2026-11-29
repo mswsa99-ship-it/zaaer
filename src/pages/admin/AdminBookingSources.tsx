@@ -3,7 +3,8 @@ import { supabase } from "../../lib/supabase";
 import { branchMediaApi, branchGuideApi, toArabicError } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { SectionTitle, LoadingScreen, Card, EmptyState, Badge, Spinner, ErrorBanner, LoadErrorCard } from "../../components/ui";
-import { Modal, Field, ActionForm, Submit, ReasonInput } from "../../components/forms";
+import { Modal, Field, ActionForm, Submit, ReasonInput, NegativeNote } from "../../components/forms";
+import { hasNegativeSign } from "../../lib/validation";
 import { Link2, Percent, Plus, Pencil } from "lucide-react";
 import { bpToPercent, percentToBp } from "../../lib/money";
 
@@ -80,7 +81,7 @@ export default function AdminBookingSources() {
             await branchMediaApi.setSourceCommission(editing.id, bp); setEditing(null); await load();
           }}>
             <p className="mb-3 text-sm text-ink-600">نسبة ما تقتطعه المنصة من كل دفعة تحصّلها. عند مطابقة إيداعها يُتوقع الإجمالي ناقص العمولة، ولا يُطلب سبب إلا لفرق غير ذلك. التغيير يسري على المطابقات القادمة فقط، ويُسجَّل في سجل الإجراءات.</p>
-            <Field label="نسبة العمولة (%)"><input className="input" dir="ltr" inputMode="decimal" value={pct} onChange={(e) => setPct(e.target.value)} placeholder="15" data-testid="commission-input" /></Field>
+            <Field label="نسبة العمولة (%)"><input className="input" dir="ltr" inputMode="decimal" value={pct} onChange={(e) => setPct(e.target.value)} placeholder="15" data-testid="commission-input" /><NegativeNote show={hasNegativeSign(pct)} /></Field>
             <Submit label="حفظ" onCancel={() => setEditing(null)} />
           </ActionForm>
         )}
@@ -104,7 +105,7 @@ export default function AdminBookingSources() {
                 <input type="checkbox" className="h-4 w-4 accent-brand-600" checked={draft.ref} onChange={(e) => setDraft({ ...draft, ref: e.target.checked })} />
                 يلزم إدخال رقم الحجز في المنصة
               </label>
-              {draft.kind === "external" && <Field label="نسبة العمولة (%)"><input className="input" dir="ltr" inputMode="decimal" value={draft.pct} onChange={(e) => setDraft({ ...draft, pct: e.target.value })} placeholder="15" /></Field>}
+              {draft.kind === "external" && <Field label="نسبة العمولة (%)"><input className="input" dir="ltr" inputMode="decimal" value={draft.pct} onChange={(e) => setDraft({ ...draft, pct: e.target.value })} placeholder="15" /><NegativeNote show={hasNegativeSign(draft.pct)} /></Field>}
             </div>
             <Submit label="حفظ" onCancel={() => setDraft(null)} />
           </ActionForm>

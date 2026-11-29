@@ -17,7 +17,7 @@ import { useBranchQuery } from "../../lib/useBranchQuery";
 import { useBranch } from "../../lib/branch";
 import { ratesApi, toArabicError, type RateCalendar, type RateCategory, type RateRestriction } from "../../lib/api";
 import { SectionTitle, LoadingScreen, Card, ErrorBanner, LoadErrorCard, EmptyState, Badge } from "../../components/ui";
-import { Modal, Field, ActionForm, Submit, MoneyInput, NumberInput } from "../../components/forms";
+import { Modal, Field, ActionForm, Submit, MoneyInput, NumberInput, refusedFieldBlocks } from "../../components/forms";
 import { BranchPicker } from "../../components/BranchPicker";
 import { formatCurrency, todayISO, addDaysISO } from "../../lib/utils";
 
@@ -281,7 +281,7 @@ function ClearRestrictionsButton({ onClear }: { onClear: () => Promise<void> }) 
   const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
   return (
     <>
-      <button type="button" className="btn-outline" disabled={busy} data-testid="restr-clear" onClick={async () => { setBusy(true); setErr(null); try { await onClear(); } catch (e) { setErr(toArabicError(e)); } finally { setBusy(false); } }}>مسح القيود</button>
+      <button type="button" className="btn-outline" disabled={busy} data-testid="restr-clear" onClick={async (ev) => { if (refusedFieldBlocks(setErr, ev.currentTarget.closest("form") ?? document)) return; setBusy(true); setErr(null); try { await onClear(); } catch (e) { setErr(toArabicError(e)); } finally { setBusy(false); } }}>مسح القيود</button>
       {err && <span className="w-full text-sm text-rai-danger" role="alert">{err}</span>}
     </>
   );

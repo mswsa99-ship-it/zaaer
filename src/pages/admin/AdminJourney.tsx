@@ -17,7 +17,7 @@ import { useBranch } from "../../lib/branch";
 import { useAuth } from "../../lib/auth";
 import { individualAllows } from "../../lib/individualPermissions";
 import { SectionTitle, Card, Badge, Spinner, LoadErrorCard, ErrorBanner } from "../../components/ui";
-import { Field, Modal, MoneyInput, Toggle, ReasonInput } from "../../components/forms";
+import { Field, Modal, MoneyInput, Toggle, ReasonInput, PlainNumberInput, refusedFieldBlocks } from "../../components/forms";
 import { BranchPicker } from "../../components/BranchPicker";
 import { DisabledReason } from "../../components/DisabledReason";
 import { TimeInput } from "../../components/TimeInput";
@@ -93,11 +93,11 @@ export default function AdminJourney() {
           <Field label="وقت رسالة صباح المغادرة" hint="يصل النزيلَ المغادرَ اليوم خياراته"><TimeInput label="وقت رسالة صباح المغادرة" value={form.checkout_message_time} onChange={(v) => set("checkout_message_time", v)} /></Field>
           <Field label="الخروج بلا رسوم حتى" hint="من موعد الخروج المعتمد حتى هذه الساعة"><TimeInput label="الخروج بلا رسوم حتى" value={form.free_checkout_until} onChange={(v) => set("free_checkout_until", v)} /></Field>
           <Field label="سعر الساعة بعدها" hint="جزء الساعة ساعة، بلا حد أعلى إلا الضيف التالي"><MoneyInput valueHalalas={form.late_hour_price_halalas} onChange={(h) => set("late_hour_price_halalas", h ?? 0)} label="سعر الساعة" /></Field>
-          <Field label="وقت التنظيف قبل الضيف التالي (دقيقة)"><input type="number" min={0} max={240} className="input" value={form.cleaning_buffer_minutes} onChange={(e) => set("cleaning_buffer_minutes", Number(e.target.value))} /></Field>
-          <Field label="مهلة الدفع لحجز التمديد (دقيقة)" hint="بعدها يُلغى الطلب غير المدفوع"><input type="number" min={5} max={240} className="input" value={form.hold_minutes} onChange={(e) => set("hold_minutes", Number(e.target.value))} /></Field>
-          <Field label="رد التأمين خلال (ساعة)" hint="من تأكيد الخروج"><input type="number" min={1} max={72} className="input" value={form.deposit_refund_hours} onChange={(e) => set("deposit_refund_hours", Number(e.target.value))} data-testid="journey-refund-hours" /></Field>
-          <Field label="دعوة التقييم بعد الخروج (دقيقة)"><input type="number" min={10} max={1440} className="input" value={form.review_delay_minutes} onChange={(e) => set("review_delay_minutes", Number(e.target.value))} /></Field>
-          <Field label="تنبيه المالك إذا قل التقييم العام عن"><input type="number" min={1} max={10} className="input" value={form.review_alert_below} onChange={(e) => set("review_alert_below", Number(e.target.value))} /></Field>
+          <Field label="وقت التنظيف قبل الضيف التالي (دقيقة)"><PlainNumberInput min={0} max={240} className="input" value={form.cleaning_buffer_minutes} onChange={(e) => set("cleaning_buffer_minutes", Number(e.target.value))} /></Field>
+          <Field label="مهلة الدفع لحجز التمديد (دقيقة)" hint="بعدها يُلغى الطلب غير المدفوع"><PlainNumberInput min={5} max={240} className="input" value={form.hold_minutes} onChange={(e) => set("hold_minutes", Number(e.target.value))} /></Field>
+          <Field label="رد التأمين خلال (ساعة)" hint="من تأكيد الخروج"><PlainNumberInput min={1} max={72} className="input" value={form.deposit_refund_hours} onChange={(e) => set("deposit_refund_hours", Number(e.target.value))} data-testid="journey-refund-hours" /></Field>
+          <Field label="دعوة التقييم بعد الخروج (دقيقة)"><PlainNumberInput min={10} max={1440} className="input" value={form.review_delay_minutes} onChange={(e) => set("review_delay_minutes", Number(e.target.value))} /></Field>
+          <Field label="تنبيه المالك إذا قل التقييم العام عن"><PlainNumberInput min={1} max={10} className="input" value={form.review_alert_below} onChange={(e) => set("review_alert_below", Number(e.target.value))} /></Field>
         </div>
         <Field label="تعليمات المغادرة" className="mt-3" hint="تظهر للنزيل قبل زر «غادرت وسلّمت المفتاح». اتركها فارغة لنص عام.">
           <textarea className="input min-h-[88px]" maxLength={1500} value={form.checkout_instructions ?? ""} onChange={(e) => set("checkout_instructions", e.target.value)} data-testid="journey-instructions" />
@@ -119,7 +119,7 @@ export default function AdminJourney() {
         {[staffOpt(form.responsible_staff_id), staffOpt(form.fallback_staff_id)].some((x) => x && !x.has_phone) && <p className="mt-2 text-xs text-warning-700">من لا جوال له في «الموظفون» لا يصله تنبيه واتساب؛ يصله داخل النظام فقط.</p>}
         <div className="mt-4 flex justify-end">
           <button type="button" className="btn-primary" disabled={busy !== null} data-testid="journey-save"
-            onClick={() => run("settings", () => journeyApi.saveSettings(form.branch_id, {
+            onClick={() => refusedFieldBlocks(setSaveError) ? undefined : run("settings", () => journeyApi.saveSettings(form.branch_id, {
               version: s.version, journey_enabled: form.journey_enabled, checkout_message_time: form.checkout_message_time, free_checkout_until: form.free_checkout_until,
               late_hour_price_halalas: String(form.late_hour_price_halalas), cleaning_buffer_minutes: String(form.cleaning_buffer_minutes), hold_minutes: String(form.hold_minutes),
               checkout_instructions: form.checkout_instructions ?? "", deposit_refund_hours: String(form.deposit_refund_hours), review_delay_minutes: String(form.review_delay_minutes),
@@ -134,7 +134,7 @@ export default function AdminJourney() {
         <h2 className="mb-1 flex items-center gap-2 text-base font-semibold text-ink-800"><BellRing className="h-4 w-4 text-brand-600" /> قواعد التنبيه</h2>
         <p className="mb-3 text-xs text-ink-500">لكل حدث: من يُبلَّغ، وبأي قناة (واتساب بدل الرسائل النصية)، وبعد كم دقيقة، وإلى من يُصعَّد إن لم يُعالَج. {owner ? "" : "تعديلها للمالك وحده."}</p>
         <p className="mb-3 text-xs text-ink-500" data-testid="journey-channel-help">«داخل النظام» شخصي: يُحسب التنبيه في شارة «رحلة الضيف» لمن تسمّيهم القاعدة بأسمائهم (المسؤول أو البديل أو الأدوار المختارة)، ويظهر في الصفحة بعلامة «لك»، ويراه فيها المالك والمديرون ومشرفو الفرع. ومن لم يصله واتساب (بلا جوال أو واتساب الفرع غير مربوط) يجده في النظام. لا تحمل التنبيهات مبالغ؛ المبالغ في «رحلة الضيف» لمن يرى المال.</p>
-        <div className="space-y-2">{rules.map((r) => <RuleRow key={r.event} rule={r} editable={owner} busy={busy} onSave={(p) => run("rule:" + r.event, () => journeyApi.saveRule(r.event, { version: r.version, ...p }), `حُفظت قاعدة «${r.label}».`)} />)}</div>
+        <div className="space-y-2">{rules.map((r) => <RuleRow key={r.event} rule={r} editable={owner} busy={busy} onSave={(p) => refusedFieldBlocks(setSaveError) ? Promise.resolve(false) : run("rule:" + r.event, () => journeyApi.saveRule(r.event, { version: r.version, ...p }), `حُفظت قاعدة «${r.label}».`)} />)}</div>
       </Card>
 
       {/* the guests' site (the links the server writes itself) */}
@@ -217,10 +217,10 @@ function RuleRow({ rule, editable, busy, onSave }: { rule: AlertRule; editable: 
             </select>
           </label>
           <label className="block text-xs text-ink-500">بعد (دقيقة)
-            <input type="number" min={0} max={1440} className="input mt-1" value={r.delay_minutes} onChange={(e) => setR({ ...r, delay_minutes: Number(e.target.value) })} />
+            <PlainNumberInput min={0} max={1440} className="input mt-1" value={r.delay_minutes} onChange={(e) => setR({ ...r, delay_minutes: Number(e.target.value) })} />
           </label>
           <label className="block text-xs text-ink-500">يُصعَّد بعد (دقيقة)
-            <input type="number" min={1} max={1440} className="input mt-1" placeholder="بلا تصعيد" value={r.escalate_after_minutes ?? ""} onChange={(e) => setR({ ...r, escalate_after_minutes: e.target.value === "" ? null : Number(e.target.value) })} />
+            <PlainNumberInput min={1} max={1440} className="input mt-1" placeholder="بلا تصعيد" value={r.escalate_after_minutes ?? ""} onChange={(e) => setR({ ...r, escalate_after_minutes: e.target.value === "" ? null : Number(e.target.value) })} />
           </label>
           <label className="block text-xs text-ink-500">إلى
             <select className="input mt-1" value={r.escalate_to} onChange={(e) => setR({ ...r, escalate_to: e.target.value as "fallback" | "owner" })} disabled={!editable || r.escalate_after_minutes == null} aria-describedby={editable && r.escalate_after_minutes == null ? "dr-journey-esc" : undefined}>

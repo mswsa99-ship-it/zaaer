@@ -1,10 +1,10 @@
-import { useEffect, useId, useRef, useState, createContext, useContext, type ReactNode, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, createContext, useContext, type ReactNode, type FormEvent, type InputHTMLAttributes } from "react";
 import { X, Archive, Trash2, RotateCcw, AlertTriangle } from "lucide-react";
 import { cn } from "../lib/utils";
 import { ErrorBanner, Spinner } from "./ui";
 import { opsApi, toArabicError, type DefinitionEntity } from "../lib/api";
 import { formatMoneyInput, moneyTextToHalalas, sanitizeMoneyText } from "../lib/money";
-import { numericText } from "../lib/validation";
+import { numericText, hasNegativeSign } from "../lib/validation";
 
 /**
  * Modal that never closes on its own after a failed save — the form keeps its values. GUEST-11 / A11Y: focus moves into
@@ -64,8 +64,46 @@ export function Field({ label, children, hint, className, error }: { label: stri
     <div className={"min-w-0 " + (className ?? "")} ref={box}>
       <label className="label" id={id}>{label}</label>
       {children}
-      {error ? <p className="mt-1 text-xs text-danger-600" role="alert" id={id + "-d"}>{error}</p> : hint && <p className="mt-1 text-xs text-ink-400" id={id + "-d"}>{hint}</p>}
+      {error ? <p className={FIELD_ERROR_CLASS} role="alert" id={id + "-d"}>{error}</p> : hint && <p className="mt-1 text-xs text-ink-400" id={id + "-d"}>{hint}</p>}
     </div>
+  );
+}
+
+const FIELD_ERROR_CLASS = "mt-1 text-xs text-danger-600";
+const NEGATIVE_NOTE_AR = "لا تُقبل القيم السالبة، ولن يُحفظ ما كتبته. اكتب رقمًا صحيحًا بدون إشارة سالب.";
+/** 4.10: the one message for a minus typed into an amount or quantity field. */
+export function NegativeNote({ show }: { show: boolean }) {
+  return show ? <p className={FIELD_ERROR_CLASS} role="alert" data-testid="number-negative">{NEGATIVE_NOTE_AR}</p> : null;
+}
+
+/** 4.10: a save that is not an ActionForm asks this first. A refused (negative) number still visible in `scope` blocks it: the message goes to `report`, the field gets the focus, nothing is written. */
+export function refusedFieldBlocks(report: (msg: string) => void, scope: ParentNode = document): boolean {
+  const bad = scope.querySelector<HTMLInputElement>('input[data-refused="true"], input[data-money][aria-invalid="true"]');
+  if (!bad) return false;
+  report(BAD_AMOUNT_AR); bad.focus(); return true;
+}
+
+/**
+ * A native number field (minutes, hours, counts). A negative is said out loud and is never passed up: the parent keeps its
+ * last valid value, the typed text stays on screen with the message, and the message goes when the user types a valid number.
+ */
+export function PlainNumberInput(props: InputHTMLAttributes<HTMLInputElement>) {
+  const [raw, setRaw] = useState<string | null>(null);   // the refused text while a negative is typed, else null
+  const { onChange, onKeyDown, onPaste, value, ...rest } = props;
+  const refused = raw !== null;
+  return (
+    <>
+      <input {...rest} type="number" value={refused ? raw : value} aria-invalid={refused || rest["aria-invalid"] || undefined} data-refused={refused ? "true" : undefined}
+        onKeyDown={(e) => { if (e.key === "-" || e.key === "\u2212") setRaw((r) => r ?? ""); onKeyDown?.(e); }}
+        onPaste={(e) => { if (hasNegativeSign(e.clipboardData.getData("text"))) setRaw((r) => r ?? ""); onPaste?.(e); }}
+        onChange={(e) => {
+          const v = e.target.value;
+          if (v.trim().startsWith("-") || Number(v) < 0) { setRaw(v); return; }
+          if (refused && v === "" && !String((e.nativeEvent as InputEvent).inputType ?? "").startsWith("delete")) { setRaw(""); return; }   // a lone "-" reads as empty
+          setRaw(null); onChange?.(e);
+        }} />
+      <NegativeNote show={refused} />
+    </>
   );
 }
 
@@ -81,11 +119,20 @@ export function NumberInput({ value, onChange, onCommit, decimals, disabled, pla
   const sent = useRef<number | null>(value);
   useEffect(() => { if (value !== sent.current) { sent.current = value; setText(value == null ? "" : String(value)); } }, [value]);
   const parse = (s: string) => (s === "" || s === "." ? null : Number(s));
+  // 4.10: a typed minus is refused out loud. The text stays as typed, the parent keeps its last valid value (nothing is
+  // converted and saved), the form blocks its save, and the message goes when the text is a valid number again.
+  const [refused, setRefused] = useState(false);
   return (
-    <input type="text" inputMode={decimals ? "decimal" : "numeric"} autoComplete="off" value={text} disabled={disabled} placeholder={placeholder} aria-label={label}
+    <>
+    <input type="text" inputMode={decimals ? "decimal" : "numeric"} aria-invalid={refused || undefined} data-refused={refused ? "true" : undefined} autoComplete="off" value={text} disabled={disabled} placeholder={placeholder} aria-label={label}
       data-testid={testId} dir="ltr" className={cn("input tabular-nums", className)}
-      onChange={(e) => { const s = numericText(e.target.value, { decimals }); setText(s); const v = parse(s); sent.current = v; onChange?.(v); }}
-      onBlur={() => onCommit?.(parse(text))} />
+      onChange={(e) => {
+        if (hasNegativeSign(e.target.value)) { setRefused(true); setText(e.target.value); return; }
+        setRefused(false); const s = numericText(e.target.value, { decimals }); setText(s); const v = parse(s); sent.current = v; onChange?.(v);
+      }}
+      onBlur={() => { if (!refused) onCommit?.(parse(text)); }} />
+    <NegativeNote show={refused} />
+    </>
   );
 }
 
@@ -128,6 +175,7 @@ export function SubmitRow({ busy, label, onCancel, danger, cancelLabel = "إلغ
 }
 
 /** Generic form wrapper: shows the error inline and never clears the inputs on failure (U01). */
+export const BAD_AMOUNT_AR = "أحد المبالغ المكتوبة غير صالح. صحّحه ثم احفظ.";
 export function ActionForm({ onSubmit, children, error, staleWhen, clearOnEdit }: { onSubmit: () => Promise<void>; children: ReactNode; error?: string | null; staleWhen?: string; clearOnEdit?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -137,17 +185,19 @@ export function ActionForm({ onSubmit, children, error, staleWhen, clearOnEdit }
   // 6.7 (U7): the lock is a ref, not only the busy state — two submits fired in the same tick (before the
   // disabled state renders) must still run onSubmit once, or a non-idempotent form writes twice.
   const inFlight = useRef(false);
+  // the "correct it, then save" refusal goes as soon as no refused field is left in the form (4.10: it must not outlive the fix)
+  const dropStaleRefusal = (f: HTMLFormElement) => { if (!f.querySelector('input[data-money][aria-invalid="true"], input[data-refused="true"]')) setErr((cur) => (cur === BAD_AMOUNT_AR ? null : cur)); };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (inFlight.current) return;
     // a money field that holds a refused value (pasted «-100», «1e3») blocks the save until the user corrects it
-    const bad = (e.currentTarget as HTMLFormElement).querySelector<HTMLInputElement>('input[data-money][aria-invalid="true"]');
-    if (bad) { setErr("أحد المبالغ المكتوبة غير صالح. صحّحه ثم احفظ."); bad.focus(); return; }
+    const bad = (e.currentTarget as HTMLFormElement).querySelector<HTMLInputElement>('input[data-money][aria-invalid="true"], input[data-refused="true"]');
+    if (bad) { setErr(BAD_AMOUNT_AR); bad.focus(); return; }
     inFlight.current = true; setBusy(true); setErr(null);
     try { await onSubmit(); } catch (ex) { setErr(toArabicError(ex)); } finally { inFlight.current = false; setBusy(false); }
   };
   return (
-    <form onSubmit={submit} noValidate onInput={clearOnEdit ? () => setErr(null) : undefined} onChange={clearOnEdit ? () => setErr(null) : undefined}>{/* SETUP-15: our Arabic messages, not the browser's English ones */}
+    <form onSubmit={submit} noValidate onInput={(e) => { if (clearOnEdit) setErr(null); else { const f = e.currentTarget; setTimeout(() => dropStaleRefusal(f), 0); } }} onChange={clearOnEdit ? () => setErr(null) : undefined}>{/* SETUP-15: our Arabic messages, not the browser's English ones */}
       {(err || error) && <div className="mb-3"><ErrorBanner message={err ?? error ?? ""} /></div>}
       <FormBusy.Provider value={busy}>{children}</FormBusy.Provider>
     </form>
