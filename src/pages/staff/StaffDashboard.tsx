@@ -17,12 +17,16 @@ import { ShiftBoard, type BoardTile, type BoardRow } from "../../components/Shif
 import { ReviewBanner } from "../../components/ReviewBanner";
 import { useReviewSummary } from "../../lib/reviewAlerts";
 
-export default function StaffDashboard() {
+/**
+ * «مركز العمليات». `embedded` (unified home): only the role's «ينتظرك الآن» board, the review banner and the follow-ups banner, under the
+ * units board, with the units board's own daily summary passed in (one fetch). /staff/dashboard keeps the full page.
+ */
+export default function StaffDashboard({ embedded = false, summary }: { embedded?: boolean; summary?: DailySummary | null } = {}) {
   const { data: arrivals, loading: l1, error: e1, reload: r1 } = useReservations({ todayOnly: true });
   const { data: all, loading: l2, error: e2, reload: r2 } = useReservations();
   // G24 (decision 40): the active branch's summary only; it refreshes when the reservation count changes
-  const sumQ = useBranchQuery<DailySummary | null>((branchId) => opsApi.dailySummary(branchId), [all.length], null, { merge: mergeDailySummary });
-  const sum = sumQ.data;
+  const sumQ = useBranchQuery<DailySummary | null>((branchId) => (embedded ? Promise.resolve(null) : opsApi.dailySummary(branchId)), [all.length, embedded], null, { merge: mergeDailySummary });
+  const sum = embedded ? (summary ?? null) : sumQ.data;
   // 0033: what waits for a decision today (the money roles; the server refuses the others)
   const { permissions, profile, can, canFull } = useAuth();
   const followRole = permissions.seesMoney;
@@ -30,9 +34,10 @@ export default function StaffDashboard() {
   const fu = fuQ.data;
   const review = useReviewSummary(true);   // the owner: what waits for review, and the monitors when due (decision 54)
 
-  if (l1 || l2) return <LoadingScreen />;
+  if (l1 || l2) return embedded ? null : <LoadingScreen />;
   const listError = e1 ?? e2;
   if (listError && all.length === 0 && arrivals.length === 0) {
+    if (embedded) return <div className="mb-4"><ErrorBanner message={listError} /></div>;
     return (
       <div className="ops-type-trial">
         <SectionTitle title="مركز العمليات" subtitle="نظرة سريعة على حالات اليوم" action={<BranchPicker allowAll />} />
@@ -90,9 +95,9 @@ export default function StaffDashboard() {
   const shownTiles = tiles.filter((t) => open(t.to));
 
   return (
-    <div className="ops-type-trial">
-      <SectionTitle title="مركز العمليات" subtitle="نظرة سريعة على حالات اليوم" action={<BranchPicker allowAll />} />
-      <ShiftBoard role={role} title={board.title} subtitle={board.subtitle} tiles={shownTiles} rowsTitle={board.rowsTitle} rows={board.rows} />
+    <div className="ops-type-trial" data-testid={embedded ? "ops-center-embedded" : undefined}>
+      {!embedded && <SectionTitle title="مركز العمليات" subtitle="نظرة سريعة على حالات اليوم" action={<BranchPicker allowAll />} />}
+      <ShiftBoard role={role} title={board.title} subtitle={board.subtitle} tiles={shownTiles} rowsTitle={board.rowsTitle} rows={board.rows} compact={embedded} moreTo={canOpen(profile?.role, "/staff/arrivals", { can, canFull }) ? "/staff/arrivals" : "/staff/reservations"} />
       <ReviewBanner summary={review} />
       {listError && <div className="mb-4"><ErrorBanner message={listError} /></div>}
       {fu && fu.overdue.length + fu.departed_open.length + fu.late_departures.length > 0 && (
@@ -104,6 +109,8 @@ export default function StaffDashboard() {
         </Link>
       )}
 
+      {embedded && <DailyBriefing compact />}
+      {embedded ? <Link to="/staff/dashboard" className="mb-4 inline-flex min-h-[44px] items-center text-sm font-medium text-rai-action-ink hover:underline" data-testid="ops-center-full">مركز العمليات الكامل</Link> : <>
       <div className="mb-6 grid gap-4 lg:grid-cols-3">
         <div className="ops-briefing lg:col-span-2"><DailyBriefing /></div>
         <div className="grid grid-cols-2 gap-3 content-start">
@@ -153,6 +160,7 @@ export default function StaffDashboard() {
           </div>
         </>
       )}
+      </>}
     </div>
   );
 }

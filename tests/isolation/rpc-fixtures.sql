@@ -22,24 +22,24 @@ begin
     select b.id into src from booking_sources b where b.organization_id = t.org and b.kind = 'direct' and b.is_active order by b.id limit 1;
     if src is null then src := (fn_admin_upsert_source(jsonb_build_object('name', 'Isosource ' || chr(96 + k), 'kind', 'direct'))->>'id')::uuid; end if;
     r := fn_staff_create_reservation(jsonb_build_object('source_id', src, 'branch_id', t.branch_id, 'category_id', cat, 'check_in', current_date::text, 'check_out', (current_date + 2)::text,
-           'guest_phone', '05510' || lpad(k::text, 5, '5'), 'guest_name', 'Zorvak ' || repeat(chr(96 + k), 4)));
+           'guest_phone', '05510' || lpad(k::text, 5, '5'), 'guest_name', 'Zorvak ' || (chr(96 + k) || 'orin')));
     res1 := (r->>'id')::uuid;
     perform fn_create_voucher(jsonb_build_object('reservation_id', res1, 'kind', 'receipt', 'received_confirmed', true, 'amount_halalas', 21000 + k * 7, 'method', 'cash', 'idempotency_key', 'isorpc-' || k));
     rm := (fn_admin_upsert_room(jsonb_build_object('branch_id', t.branch_id, 'category_id', cat, 'room_number', '9' || lpad(k::text, 2, '0')))->>'id')::uuid;
     r := fn_staff_assign_room(res1, rm);
     rm9 := rm;
     r := fn_staff_create_reservation(jsonb_build_object('source_id', src, 'branch_id', t.branch_id, 'category_id', cat, 'check_in', current_date::text, 'check_out', (current_date + 3)::text,
-           'guest_phone', '05511' || lpad(k::text, 5, '6'), 'guest_name', 'Qelmun ' || repeat(chr(96 + k), 4)));
+           'guest_phone', '05511' || lpad(k::text, 5, '6'), 'guest_name', 'Qelmun ' || (chr(96 + k) || 'orin')));
     res2 := (r->>'id')::uuid;
     -- a reservation for the target's own guest-phone session (the isolation worker's session phone), carrying an ISO-<key>- external_ref marker
     if gphone is not null then
       r := fn_staff_create_reservation(jsonb_build_object('source_id', src, 'branch_id', t.branch_id, 'category_id', cat, 'check_in', current_date::text, 'check_out', (current_date + 2)::text,
-             'guest_phone', gphone, 'guest_name', 'Dalvor ' || repeat(chr(96 + k), 4), 'external_ref', 'ISO-' || t.key || '-gref'));
+             'guest_phone', gphone, 'guest_name', 'Dalvor ' || (chr(96 + k) || 'orin'), 'external_ref', 'ISO-' || t.key || '-gref'));
       res4 := (r->>'id')::uuid;
     end if;
     -- identity + government-registration prerequisites through the production RPCs (local DB only; fn_staff_shomoos stores the reference, no external call), then arrival
     select g.id into gid from reservation_guests g where g.reservation_id = res1 and g.is_primary limit 1;
-    r := fn_staff_enter_guest(jsonb_build_object('reservation_id', res1, 'guest_id', gid, 'full_name', 'Zorvak ' || repeat(chr(96 + k), 4) || ' Alharbi', 'identity_type', 'national_id',
+    r := fn_staff_enter_guest(jsonb_build_object('reservation_id', res1, 'guest_id', gid, 'full_name', 'Zorvak ' || (chr(96 + k) || 'orin') || ' Alharbi', 'identity_type', 'national_id',
            'identity_number', '10000000' || lpad(k::text, 2, '0'), 'nationality', 'SA', 'birth_date', '1990-01-01', 'document_matched', true));
     r := fn_staff_approve_identity(gid, true);
     r := fn_staff_shomoos(jsonb_build_object('reservation_id', res1, 'action', 'register', 'reference', 'ISOREF' || k, 'all_guests', true));

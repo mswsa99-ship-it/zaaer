@@ -4,11 +4,11 @@ import { supabase } from "../../lib/supabase";
 import { ReservationCardRow } from "../../components/ReservationCard";
 import { SectionTitle, EmptyState, LoadingScreen, LoadErrorCard } from "../../components/ui";
 import { ListFilterBar, pick, sinceHours, useListFilter } from "../../components/WindowedList";
+import { isPaymentOpen } from "../../lib/guestOpenSets";
 import { CreditCard } from "lucide-react";
 
 const WINDOW_HOURS = 48;
 const LIVE = ["pending_verification", "confirmed", "checked_in", "checked_out"];
-const OWING = ["pending", "processing", "failed", "partially_paid"];
 
 /**
  * «المدفوعات» (B9, the owner's note 10): a stay not paid or paid in part stays listed however old it is; a stay paid
@@ -28,7 +28,7 @@ export default function StaffPayments() {
   }, [data]);
   if (loading) return <LoadingScreen />;
   if (error && data.length === 0) return <LoadErrorCard message={error} onRetry={reload} />;
-  const open = data.filter((r) => LIVE.includes(r.status) && OWING.includes(r.payment_status ?? ""));
+  const open = data.filter(isPaymentOpen);
   const done = data.filter((r) => LIVE.includes(r.status) && r.payment_status === "paid" && paidRecently.has(r.id));
   const shown = pick(filter, open, done);
   return (

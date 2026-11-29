@@ -5,6 +5,7 @@ import { ReservationCardRow } from "../../components/ReservationCard";
 import { SectionTitle, EmptyState, LoadingScreen, LoadErrorCard } from "../../components/ui";
 import { ListFilterBar, sinceHours, useListFilter } from "../../components/WindowedList";
 import { KeyRound, LogIn, CheckCircle2 } from "lucide-react";
+import { isAccessArrivalOpen, isAwaitingCode } from "../../lib/guestOpenSets";
 import { todayISO } from "../../lib/utils";
 
 /**
@@ -28,8 +29,8 @@ export default function AccessApprovals() {
   if (loading) return <LoadingScreen />;
   if (error && data.length === 0) return <LoadErrorCard message={error} onRetry={reload} />;
   const today = todayISO();
-  const arriving = data.filter((r) => ["confirmed", "pending_verification"].includes(r.status) && r.check_in <= today && r.check_out > today && r.identity_status === "verified");
-  const awaitingCode = data.filter((r) => r.status === "checked_in" && (r.access_status === "approved" || r.access_status === "delivery_pending"));
+  const arriving = data.filter((r) => isAccessArrivalOpen(r, today));
+  const awaitingCode = data.filter(isAwaitingCode);
   const since = sinceHours(WINDOW_HOURS);
   const recent = (iso: string | null | undefined) => !!iso && Date.parse(iso) >= Date.parse(since);
   // handled: in with the code delivered (by the box's delivery time) or the key handed at reception (by the arrival);

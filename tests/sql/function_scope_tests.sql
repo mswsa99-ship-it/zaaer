@@ -165,7 +165,7 @@ insert into fs_main values
   ('fn_staff_adjust_price', 'reservations'), ('fn_staff_cancel', 'reservations'), ('fn_staff_set_hold', 'reservations'), ('fn_staff_shomoos', 'reservations'),
   ('fn_staff_deliver_access_code', 'reservations'), ('fn_platform_mark_checked', 'reservations'), ('fn_staff_update_platform', 'reservations'),
   ('fn_day_closing_save', 'day_closings'), ('fn_admin_save_payment_settings', 'branch_payment_settings'), ('fn_admin_journey_settings_save', 'branch_journey_settings'),
-  ('fn_admin_whatsapp_save', 'branch_whatsapp_channels'), ('fn_admin_alert_rule_save', 'alert_rules'), ('fn_rate_calendar_set', 'rate_calendar'),
+  ('fn_admin_whatsapp_save', 'branch_whatsapp_channels'), ('fn_admin_alert_rule_save', 'alert_rules'), ('fn_rate_calendar_set', 'rate_calendar'), ('fn_rate_restrictions_set', 'rate_restrictions'), ('fn_staff_amend_stay_override', 'reservations'), ('fn_staff_switch_room_override', 'reservations'),
   ('fn_pos_settle', 'pos_settlements'), ('fn_platform_payout_confirm', 'platform_payouts'), ('fn_bank_convert', 'bank_movements'),
   ('fn_staff_check_in', 'reservations'), ('fn_staff_check_out', 'reservations'), ('fn_invoice_preview', 'invoices'), ('fn_staff_edit_invoice', 'invoices'),
   ('fn_staff_add_damage', 'reservation_charges'), ('fn_admin_set_branch_guide', 'branches'), ('fn_admin_set_branch_media', 'branch_media');

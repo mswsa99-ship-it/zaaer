@@ -180,21 +180,20 @@ do $$ declare tok text := t_val('tokGD2'); r jsonb; h0 text := fn_guest_stay_sum
 end $$;
 set role authenticated;
 select t_login('a0000000-0000-0000-0000-000000000002', 'sup@test.local');
-do $$ declare res uuid := t_id('resGD2'); g reservation_guests%rowtype; p0 uuid; r jsonb; begin
+do $$ declare res uuid := t_id('resGD2'); g reservation_guests%rowtype; p0 uuid; r jsonb; e text; begin
   g := t_guest(t_primary(res));
   perform t_record('GD10 the guest''s own entry: the guest path, the document''s fingerprint, not yet verified',
     g.entry_path = 'guest' and g.identity_fingerprint = (t_guest(t_primary(t_id('resGD')))).identity_fingerprint and g.verification_status = 'data_submitted' and g.verified_by is null,
     g.entry_path || '/' || g.verification_status);
   p0 := (t_guest(t_primary(t_id('resGD')))).guest_profile_id;
-  r := fn_staff_approve_identity(g.id, true, null);
+  -- 0159 (user rule 11-28 23:56: the identity number may not repeat): a second profile cannot take a document that
+  -- another profile of the organization already holds. The approval is refused and nothing is stamped or merged.
+  begin r := fn_staff_approve_identity(g.id, true, null); e := 'accepted'; exception when others then e := sqlerrm; end;
   g := t_guest(g.id);
-  -- the second stay was made with another phone: its own profile. Its approved document matches the first profile's,
-  -- so the two profiles show as a possible duplicate (by document) and stay separate
-  perform t_record('GD07 approving keeps who and when; a second profile with the same document is flagged, never merged',
-    g.verified_by is not null and g.verified_at is not null and g.guest_profile_id is not null and g.guest_profile_id <> p0
-    and (t_profile(g.guest_profile_id)).identity_fingerprint = (t_profile(p0)).identity_fingerprint
-    and exists (select 1 from jsonb_array_elements(fn_guest_profile(p0)->'duplicates') x where (x->>'id')::uuid = g.guest_profile_id and x->>'match' = 'identity'),
-    g.guest_profile_id::text || ' / ' || p0::text);
+  perform t_record('GD07 approving a document another profile already holds is refused (DUPLICATE_IDENTITY_NUMBER); the entry is not verified and no profile took the number',
+    e like 'DUPLICATE_IDENTITY_NUMBER%' and g.verified_by is null and (g.guest_profile_id is null or g.guest_profile_id <> p0)
+    and t_count(format('select count(*) from guest_profiles where identity_fingerprint = %L', (t_profile(p0)).identity_fingerprint)) = 1,
+    e || ' / ' || g.verification_status);
 end $$;
 
 -- GD08: searching profiles by name, phone digits, the whole document number and its last four; duplicates are shown
@@ -242,7 +241,7 @@ do $$ declare res uuid; p uuid; begin
   perform t_doc(res, t_primary(res), 'عمر ناصر القحطاني', '1056789014');
   insert into ids values ('resBan1', res);
   insert into ids values ('pBan', (t_guest(t_primary(res))).guest_profile_id);
-  insert into ids values ('resBan2', t_gstay(t_id('g6'), t_today(), t_today() + 1, 'عمر ناصر القحطاني', '0553330003'));
+  insert into ids values ('resBan2', t_gstay(t_id('g6'), t_today(), t_today() + 1, 'عمر ناصر القحطاني', '0553330003', jsonb_build_object('guest_profile_id', t_id('pBan'))));
   perform t_record('BN01a a supervisor cannot ban a guest',
     t_fails(format('select fn_guest_ban(%L::jsonb)', jsonb_build_object('profile_id', t_id('pBan'), 'ban', true, 'reason', 'إزعاج')), 'FORBIDDEN%') = 'ok');
 end $$;

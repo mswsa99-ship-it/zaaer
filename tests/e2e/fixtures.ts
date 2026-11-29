@@ -37,6 +37,8 @@ export const test = base.extend<{ errors: string[]; go: (path: string) => Promis
     await use(async (path: string) => {
       await page.goto(`/#${path}`, { waitUntil: "networkidle" });
       await page.waitForTimeout(250);
+      // the reservations list now OPENS on «يحتاج إجراء» (approved 00:37/00:38); the specs that test the table ask for the full list, one tap, like a person would
+      if (path === "/staff/reservations") { const all = page.getByTestId("res-quick-all"); const needs = page.getByTestId("res-quick-needs"); if (await all.count() && await needs.count() && (await needs.getAttribute("aria-pressed")) === "true") await all.click(); }
     });
   },
   loginAs: async ({ page }, use) => {

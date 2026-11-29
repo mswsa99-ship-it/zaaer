@@ -4,10 +4,10 @@ import { supabase } from "../../lib/supabase";
 import { ReservationCardRow } from "../../components/ReservationCard";
 import { SectionTitle, EmptyState, LoadingScreen, LoadErrorCard } from "../../components/ui";
 import { ListFilterBar, pick, sinceHours, useListFilter } from "../../components/WindowedList";
+import { isIdentityOpen } from "../../lib/guestOpenSets";
 import { UserCheck } from "lucide-react";
 
 const WINDOW_HOURS = 24;
-const ACTIVE = ["pending_verification", "confirmed", "checked_in"];
 
 /** «مطابقة الهويات» (B8, the owner's note 9): what waits for matching, always; what was matched in the last 24 hours on demand. */
 export default function IdentityVerification() {
@@ -24,7 +24,7 @@ export default function IdentityVerification() {
   }, [data]);
   if (loading) return <LoadingScreen />;
   if (error && data.length === 0) return <LoadErrorCard message={error} onRetry={reload} />;
-  const open = data.filter((r) => ACTIVE.includes(r.status) && (r.identity_status === "data_submitted" || r.identity_status === "pending_supervisor"));
+  const open = data.filter(isIdentityOpen);
   const done = data.filter((r) => r.identity_status === "verified" && recent.has(r.id));
   const shown = pick(filter, open, done);
   return (

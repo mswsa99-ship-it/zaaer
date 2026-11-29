@@ -6,14 +6,14 @@ const read = (nav: import("@playwright/test").Locator) => nav.evaluate((e) => ({
 test("a hub strip that overflows fades one side, scrolling moves the fade, and a strip that fits has none", async ({ page, loginAs }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await loginAs("owner");
-  await page.goto("/#/staff/payments", { waitUntil: "networkidle" });
+  await page.goto("/#/staff/access-approvals", { waitUntil: "networkidle" });   // the guest centre (finance now shows workspaces that wrap)
   const nav = page.getByTestId("hub-tabs");
   await expect(nav).toBeVisible();
   const a = await read(nav);
   expect(a.over).toBe(true);
   expect([a.l, a.r].filter((x) => x === "24px")).toHaveLength(1);              // exactly one side has more tabs
   expect(a.mask).not.toBe("none");
-  await nav.evaluate((e) => { e.scrollLeft = e.scrollLeft === 0 ? -e.scrollWidth : 0; e.dispatchEvent(new Event("scroll")); });
+  await nav.evaluate((e) => { e.scrollLeft = Math.abs(e.scrollLeft) < 5 ? -e.scrollWidth : 0; e.dispatchEvent(new Event("scroll")); });
   await expect.poll(async () => { const b = await read(nav); return b.l + "|" + b.r; }).not.toBe(a.l + "|" + a.r);   // the fade moved to the other side
   await page.goto("/#/staff/housekeeping", { waitUntil: "networkidle" });
   const fit = await read(page.getByTestId("hub-tabs"));

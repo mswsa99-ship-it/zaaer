@@ -9,7 +9,8 @@ import { Outlet, NavLink, useNavigate, Link, useLocation, useNavigationType } fr
 import { useAuth } from "../lib/auth";
 import { ROLE_LABELS } from "../lib/types";
 import { cn } from "../lib/utils";
-import { groupedMenu, hubTabs, pageFor, bottomTabPrefs, orderTopForRole } from "../lib/nav";
+import { chipClass } from "../components/WindowedList";
+import { groupedMenu, hubTabs, GUEST_CHIPS, financeWorkspaces, pageFor, bottomTabPrefs, orderTopForRole } from "../lib/nav";
 import { clearAllDrafts } from "../components/forms";
 import { AdminMenuGroups } from "../components/AdminMenuGroups";
 import { LogOut, X, UserCog, BellRing } from "lucide-react";
@@ -126,6 +127,7 @@ export default function StaffLayout() {
             </div>
             {/* 0074: «حسابي» — the password, the e-mailed link and the devices (its own short name, not the person's) */}
             <Link to="/staff/account" className="mr-auto ml-2 shrink-0 rounded-lg px-2 py-1 text-[11px] font-medium text-brand-700 hover:bg-white" title="كلمة المرور والأجهزة" data-testid="my-account-link">حسابي</Link>
+            <ThemeToggle className="ml-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-rai-ink hover:bg-rai-surface-sunken" testId="theme-toggle-desktop" />
             <button onClick={handleSignOut} className="text-ink-400 hover:text-danger-500" title="تسجيل الخروج">
               <LogOut className="h-4 w-4" />
             </button>
@@ -163,9 +165,30 @@ export default function StaffLayout() {
           {(() => {
             const hub = pageFor(location.pathname)?.hub;
             const tabsOf = hub ? hubTabs(hub, profile?.role, allows) : [];
-            return tabsOf.length > 1 ? (
+            if (hub === "finance" && tabsOf.length > 1) {
+              const spaces = financeWorkspaces(profile?.role, allows);
+              const active = spaces.find((w) => w.tabs.some((t) => t.path === location.pathname)) ?? spaces[0];
+              const link = (t: { path: string; label: string; tabLabel?: string }) => (
+                <NavLink key={t.path} to={t.path} className={({ isActive }) => chipClass(isActive)}>{t.tabLabel ?? t.label}</NavLink>
+              );
+              return (
+                <div key={location.pathname} className="mb-4" data-testid="finance-workspaces">
+                  <nav aria-label="مساحات المالية" className="flex flex-wrap gap-1 border-b border-rai-line">
+                    {spaces.map((w) => (
+                      <NavLink key={w.id} to={w.tabs[0].path} data-testid={`finance-space-${w.id}`} className={cn("flex min-h-[44px] shrink-0 items-center border-b-2 px-3 text-sm font-medium", w.id === active?.id ? "border-rai-action text-rai-action-ink" : "border-transparent text-rai-ink-muted")} aria-current={w.id === active?.id ? "page" : undefined}>{w.label}{w.id === "review" && <ReviewNavCount summary={review} />}</NavLink>
+                    ))}
+                  </nav>
+                  {active && active.tabs.length > 1 && <nav aria-label={`صفحات ${active.label}`} className="mt-2 flex flex-wrap gap-2" data-testid="finance-subtabs">{active.tabs.map((t) => link(t))}</nav>}
+                </div>
+              );
+            }
+            // the guest chips on /staff/arrivals already name these pages (same gate): the tab strip keeps only what the chips do not carry, so the same labels are not shown twice
+            const chipPaths = new Set(GUEST_CHIPS.map((c) => c.path));
+            const dedupe = hub === "guest" && location.pathname === "/staff/arrivals";
+            const strip = dedupe ? tabsOf.filter((t) => !chipPaths.has(t.path)) : tabsOf;
+            return tabsOf.length > 1 && strip.length > 0 ? (
               <nav key={location.pathname} aria-label="تبويبات المركز" data-testid="hub-tabs" ref={centerActiveTab} className="mb-4 flex gap-1 overflow-x-auto border-b border-ink-100">
-                {tabsOf.map((t) => (
+                {strip.map((t) => (
                   <NavLink key={t.path} to={t.path} className={({ isActive }) => cn("flex min-h-[44px] shrink-0 items-center gap-1.5 border-b-2 px-3 text-sm font-medium", isActive ? "border-brand-600 text-brand-700" : "border-transparent text-ink-600 hover:text-ink-800")}>
                     {t.tabLabel ?? t.label}
                     {t.path === "/admin/review" && <ReviewNavCount summary={review} />}

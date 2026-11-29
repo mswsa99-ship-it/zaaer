@@ -14,8 +14,10 @@ import {
 import { formatCurrency, maskId, formatDateTime, todayISO, COUNT } from "../../lib/utils";
 import { Modal, Field, ActionForm, Submit, ReasonInput } from "../../components/forms";
 import { latinDigits, registrationTarget } from "../../lib/validation";
+import { canReadGuestRows } from "../../lib/guestReadAccess";
+import { stageFinished, guestsKnown } from "../../lib/stageFinished";
 import { ReservationOperations } from "../../components/ReservationOperations";
-import { StayProgress, type StaySection } from "../../components/StayProgress";
+import { StayProgress, stagesDone, nextStep, type StaySection } from "../../components/StayProgress";
 import { StayCycle } from "../../components/StayCycle";
 import { GuestAlerts, OfficeGuestDialog, PlatformPanel, GroupPanel, StaySummaryDialog, GuestEntryBadge } from "../../components/Guests";
 import { opsApi, type ReservationDetail, type GroupSummary } from "../../lib/api";
@@ -66,6 +68,7 @@ export default function StaffReservationDetail() {
   const canMoney = permissions.seesMoney;
 
   const [detail, setDetail] = useState<Detail | null>(null);
+  const [stageOpen, setStageOpen] = useState<Record<string, boolean>>({});   // the user's own choice per stage group; absent = the default below
   const [guests, setGuests] = useState<GuestDetail[]>([]);
   /** bumps on every load, so the stay cycle and the ledger refresh with the page */
   const [tick, setTick] = useState(0);
@@ -186,7 +189,25 @@ export default function StaffReservationDetail() {
 
   const remaining = Math.max(0, detail.total_halalas - detail.paid_halalas);
   // U3: the next-step button moves to the section that does it (each keeps its own rules)
-  const jump = (s: StaySection) => document.getElementById(`res-${s}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const prog = { status: detail.status, identity_status: detail.identity_status, has_room: !!detail.room, total_halalas: detail.total_halalas, paid_halalas: detail.paid_halalas, check_out: detail.check_out, today: todayISO(),
+    government_registration: !!detail.government_registration, shomoos_accepted_at: detail.shomoos_accepted_at ?? null, access_status: detail.access_status };
+  // a finished stage folds, an unfinished one stays open, and the group that holds the next step is always open (a person's own toggle wins)
+  const doneN = stagesDone(prog), next = nextStep(prog);
+  const groupOf = (sec: StaySection) => (sec === "guests" ? "identity" : sec === "room" ? "payment" : "stay");
+  // «finished» is read from the same states the sections show and the lists use, never from the strip alone: the identity stage needs the booking verified AND every
+  // registered guest verified with data in AND no counted guest still missing; the money stage needs a unit and nothing owing by the lists' own predicate (isPaymentOpen)
+  const ended = ["cancelled", "rejected", "closed", "checked_out", "no_show"].includes(detail.status);
+  // an unreadable guest list (RLS, 0113) arrives as an empty list: rows, or the effective read access (the policy's own predicate), count as evidence about the guests
+  const guestsReadable = guestsKnown(guests.length, canReadGuestRows(role, permissions.pageAccess));
+  const missingGuests = ended || !guestsReadable ? 0 : Math.max(0, registrationTarget(detail) - guests.length);
+  const finished: Record<string, boolean> = stageFinished({ status: detail.status, identity_status: detail.identity_status, payment_status: detail.payment_status, has_room: !!detail.room, canMoney, guestsReadable, doneN, missingGuests, guests });
+  const isOpen = (g: "identity" | "payment" | "stay") => stageOpen[g] ?? (!finished[g] || (!!next && groupOf(next.section) === g));
+  const toggle = (g: "identity" | "payment" | "stay") => setStageOpen((m) => ({ ...m, [g]: !isOpen(g) }));
+  const jump = (sec: StaySection) => {
+    const g = groupOf(sec);
+    if (!isOpen(g)) setStageOpen((m) => ({ ...m, [g]: true }));
+    window.setTimeout(() => document.getElementById(`res-${sec}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
+  };
 
   return (
     <div>
@@ -228,15 +249,15 @@ export default function StaffReservationDetail() {
         </div>
       )}
 
-      <StayProgress canMoney={canMoney} onJump={jump}
-        r={{ status: detail.status, identity_status: detail.identity_status, has_room: !!detail.room, total_halalas: detail.total_halalas, paid_halalas: detail.paid_halalas, check_out: detail.check_out, today: todayISO(),
-          government_registration: !!detail.government_registration, shomoos_accepted_at: detail.shomoos_accepted_at ?? null, access_status: detail.access_status }} />
+      <StayProgress canMoney={canMoney} onJump={jump} r={{ ...prog, identity_incomplete: !ended && guestsReadable && doneN >= 2 && !finished.identity, identity_unknown: !ended && !guestsReadable && doneN >= 2 }} />
       {extra && <GuestAlerts d={extra} onChanged={load} part="info" />}
 
       {loadError && <div className="mb-4"><ErrorBanner message={loadError} /></div>}
       {companyTaxNotice && <div className="mb-4"><Notice kind="warning" testId="company-tax-save-failed">{companyTaxNotice}</Notice></div>}
       {actionError && <div className="mb-4"><ErrorBanner message={actionError} /></div>}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
+        <StageHeading k="identity" label="الحجز والهوية" hint={guestsReadable ? "النزلاء ومطابقة الهوية" : "مطابقة الهوية، وبيانات النزلاء لأصحاب الصلاحية"} open={isOpen("identity")} done={finished.identity} onToggle={() => toggle("identity")} />
+        <div className={isOpen("identity") ? "contents" : "hidden"} data-testid="res-group-identity">
         {/* Guests / Identity */}
         <Card id="res-guests" className="scroll-mt-20">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -297,7 +318,7 @@ export default function StaffReservationDetail() {
             {/* 0058 (GUEST-07): the children under 15 — counted, not registered with a document */}
             <ChildrenRow r={detail} canEdit={canOffice && !["cancelled", "rejected", "closed", "checked_out", "no_show"].includes(detail.status)} onSaved={load} />
             {/* FRONT-11: each guest the booking counts but has not recorded yet has its own row and its own action */}
-            {!["cancelled", "rejected", "closed", "checked_out", "no_show"].includes(detail.status) && Array.from({ length: Math.max(0, registrationTarget(detail) - guests.length) }, (_, k) => (
+            {guestsReadable && !["cancelled", "rejected", "closed", "checked_out", "no_show"].includes(detail.status) && Array.from({ length: Math.max(0, registrationTarget(detail) - guests.length) }, (_, k) => (
               <div key={`missing-${k}`} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-warning-500/40 bg-warning-500/5 p-3" data-testid="missing-guest">
                 <div>
                   <p className="text-sm font-medium text-ink-800">النزيل {guests.length + k + 1} — لم تُدخل بياناته</p>
@@ -306,16 +327,19 @@ export default function StaffReservationDetail() {
                 {canOffice && k === 0 && <button onClick={() => setOfficeGuest({ open: true, guest: null })} className="btn-outline text-xs"><IdCard className="h-3.5 w-3.5" /> إدخال من الوثيقة</button>}
               </div>
             ))}
-            {guests.length === 0 && <p className="text-sm text-ink-400">لم تُسجّل بيانات النزلاء بعد.</p>}
+            {guests.length === 0 && <p className="text-sm text-ink-400">{guestsReadable ? "لم تُسجّل بيانات النزلاء بعد." : "بيانات النزلاء غير معروضة لدورك."}</p>}
           </div>
-          <p className="mt-3 rounded-lg bg-ink-50 px-3 py-2 text-xs text-ink-500">
+          {guestsReadable && <p className="mt-3 rounded-lg bg-ink-50 px-3 py-2 text-xs text-ink-500">
             مساران: يدخل النزيل بياناته بنفسه ثم يطابقها المشرف مع الوثيقة الأصلية، أو يدخلها المكتب من الوثيقة الأصلية فتُعتمد فورًا باسمه. التصحيح بسبب ويُراجَع.
-          </p>
+          </p>}
         </Card>
 
         {extra?.platform && <PlatformPanel d={extra} canCheck={role === "owner" || role === "manager" || role === "supervisor"} onChanged={load} />}
         {group && group.units.length > 1 && <div className="lg:col-span-2"><GroupPanel current={detail.id} group={group} /></div>}
 
+        </div>
+        <StageHeading k="payment" label="الحجز: السداد والوحدة" hint={canMoney ? "ما يخص المبلغ والوحدة قبل الوصول" : "الوحدة، والمبالغ لأصحاب الصلاحية المالية"} open={isOpen("payment")} done={finished.payment} onToggle={() => toggle("payment")} />
+        <div className={isOpen("payment") ? "contents" : "hidden"} data-testid="res-group-payment">
         {/* Payment & Status */}
         <div className="space-y-4">
           {canMoney && <Card>
@@ -361,9 +385,12 @@ export default function StaffReservationDetail() {
           </Card>
         </div>
 
+        </div>
         <OfficeGuestDialog open={officeGuest.open} reservationId={detail.id} guest={officeGuest.guest} onClose={() => setOfficeGuest({ open: false, guest: null })} onDone={async () => { setOfficeGuest({ open: false, guest: null }); await load(); }} />
         <StaySummaryDialog open={summaryOpen} reservationId={detail.id} canRecord={can("checkin")} onClose={() => setSummaryOpen(false)} onChanged={load} />
 
+        <StageHeading k="stay" label="الوصول والإقامة والمغادرة" hint="من تسجيل الوصول حتى الإغلاق" open={isOpen("stay")} done={finished.stay} onToggle={() => toggle("stay")} />
+        <div className={isOpen("stay") ? "contents" : "hidden"} data-testid="res-group-stay">
         {/* The stay cycle (0033): Shomoos, the arrival, the code, the nights, the departure, the inspection, «مغلق» */}
         <div className="scroll-mt-20 lg:col-span-2" id="res-stay">
           <StayCycle reservationId={detail.id} branchId={detail.branch_id} refreshKey={tick} staleKey={elsewhere} onChanged={load} />
@@ -374,6 +401,8 @@ export default function StaffReservationDetail() {
           <ReservationOperations reservationId={detail.id} refreshKey={tick} onChanged={() => { setElsewhere((n) => n + 1); return load(); }} />
         </div>
 
+        </div>
+        <StageHeading k="log" label="السجل" hint="ما جرى على الحجز" />
         {/* Audit */}
         {(role === "owner" || role === "manager" || role === "supervisor") && (
           <Card className="lg:col-span-2">
@@ -387,6 +416,19 @@ export default function StaffReservationDetail() {
       </div>
     </div>
   );
+}
+
+/** Groups the sections under the stages the progress strip above names. A finished stage folds, an unfinished one (and the one holding the next step) stays open; nothing is removed, re-gated or moved: folded sections stay mounted and one tap opens them. */
+function StageHeading({ k, label, hint, open, done, onToggle }: { k: string; label: string; hint: string; open?: boolean; done?: boolean; onToggle?: () => void }) {
+  const inner = (<>
+    <h2 className="text-sm font-semibold text-rai-ink">{label}</h2>
+    <span className="text-xs text-rai-ink-muted">{done ? "مكتمل" : hint}</span>
+    {onToggle && <span className="ms-auto text-xs font-medium text-rai-action-ink">{open ? "طيّ" : "فتح"}</span>}
+  </>);
+  const cls = "flex w-full flex-wrap items-baseline gap-x-2 border-b border-rai-line pb-1 pt-2 lg:col-span-2";
+  return onToggle
+    ? <button type="button" onClick={onToggle} aria-expanded={!!open} className={cls + " min-h-[44px] text-right"} data-testid={`res-stage-${k}`} data-done={done ? "1" : "0"}>{inner}</button>
+    : <div className={cls} data-testid={`res-stage-${k}`}>{inner}</div>;
 }
 
 const extraGuest = (extra: ReservationDetail | null, id: string) => extra?.guests?.find((x) => x.id === id) ?? null;

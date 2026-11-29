@@ -18,11 +18,12 @@ import { useBranch } from "../../lib/branch";
 import { useAuth } from "../../lib/auth";
 import { BranchPicker } from "../../components/BranchPicker";
 import { RESERVATION_STATUS_LABELS, RESERVATION_STATUS_COLORS, PAYMENT_STATUS_LABELS, ACCESS_STATUS_LABELS, GUEST_VERIFICATION_LABELS, type ReservationStatus } from "../../lib/types";
-import { formatCurrency, formatDateTime } from "../../lib/utils";
+import { formatCurrency, formatDateTime, todayISO } from "../../lib/utils";
 import { money, type ExportScope, type ExportStatement } from "../../lib/exports";
 import type { XlsxCell } from "../../lib/xlsx";
 import { supabase } from "../../lib/supabase";
 import { DisabledReason } from "../../components/DisabledReason";
+import { NeedsActionList, useNeedsAllowed } from "../../components/NeedsActionList";
 import { DateRangePicker } from "../../components/DateRangePicker";
 
 const PAGE = 25;
@@ -102,6 +103,11 @@ export function filterWords(f: Filters, opts?: ReportFilterOptions | null): stri
 
 export default function StaffReservations() {
   const { profile, permissions, can } = useAuth();
+  const needsAllowed = useNeedsAllowed();
+  // the approved list starts with «يحتاج إجراء» for whoever has a needs list; the full table is one tap away («كل الحجوزات»)
+  const [needsPick, setNeedsPick] = useState<boolean | null>(null);
+  const needsOn = needsPick ?? needsAllowed.length > 0;
+  const setNeedsOn = (v: boolean | ((x: boolean) => boolean)) => setNeedsPick(typeof v === "function" ? v(needsOn) : v);
   const { branch, branches, allBranches } = useBranch();
   const moneyRole = permissions.seesMoney;
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
@@ -158,7 +164,7 @@ export default function StaffReservations() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadViews]);
 
-  function applyView(v: SavedView) { setViewId(v.id); setFilters((v.filters ?? {}) as Filters); if (v.columns?.length) setColumns(v.columns); setPage(0); }
+  function applyView(v: SavedView) { setNeedsPick(false); setViewId(v.id); setFilters((v.filters ?? {}) as Filters); if (v.columns?.length) setColumns(v.columns); setPage(0); }
   const set = (k: keyof Filters, v: string | boolean) => { setPage(0); setViewId(""); setFilters((f) => { const n: Record<string, unknown> = { ...f, [k]: v }; if (v === "" || v === false) delete n[k]; return n as Filters; }); };
   // FRONT-14: «مسح المرشحات» returns to the screen's default (the open bookings), not to everything
   const clearFilters = () => { setFilters(DEFAULT_FILTERS); setPage(0); setViewId(""); };
@@ -214,6 +220,16 @@ export default function StaffReservations() {
         </div>} />
       {error && <div className="mb-4"><ErrorBanner message={error} /></div>}
 
+      <div className="mb-3 flex flex-wrap items-center gap-2" role="group" aria-label="عروض سريعة" data-testid="res-quick-views">
+        {needsAllowed.length > 0 && <button type="button" aria-pressed={needsOn} data-testid="res-quick-needs" onClick={() => setNeedsOn((v) => !v)} className={`inline-flex min-h-11 items-center rounded-full border px-3 text-sm font-medium ${needsOn ? "border-rai-ink bg-rai-ink text-rai-surface" : "border-rai-line text-rai-ink hover:bg-rai-surface-2"}`}>يحتاج إجراء</button>}
+        <button type="button" aria-pressed={!needsOn && Object.keys(filters).every((k) => k === "open_only" ? isOn(filters.open_only) : false)} data-testid="res-quick-all" onClick={() => { setNeedsOn(false); setFilters(DEFAULT_FILTERS); setPage(0); }} className="inline-flex min-h-11 items-center rounded-full border border-rai-line px-3 text-sm font-medium text-rai-ink hover:bg-rai-surface-2">كل الحجوزات</button>
+        {([["arrivals", "يصلون اليوم", { check_in_from: todayISO(), check_in_to: todayISO(), open_only: true }], ["residents", "المقيمون", { status: "checked_in" }], ["departures", "يغادرون اليوم", { check_out_from: todayISO(), check_out_to: todayISO(), open_only: true }]] as const).map(([k, label, f]) => {
+          const on = (Object.keys(f) as Array<keyof typeof f>).every((x) => String(filters[x as keyof Filters] ?? "") === String((f as Record<string, unknown>)[x])) && !filters.q;
+          return <button key={k} type="button" aria-pressed={on} data-testid={`res-quick-${k}`} onClick={() => { setNeedsOn(false); setFilters(on ? DEFAULT_FILTERS : (f as Filters)); setPage(0); }} className={`inline-flex min-h-11 items-center rounded-full border px-3 text-sm font-medium ${on ? "border-rai-ink bg-rai-ink text-rai-surface" : "border-rai-line text-rai-ink hover:bg-rai-surface-2"}`}>{label}</button>;
+        })}
+      </div>
+
+      {needsOn ? <NeedsActionList allowed={needsAllowed} /> : <>
       <div className="card mb-4 p-3">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative max-w-full max-sm:basis-full"><Search className="pointer-events-none absolute right-3 top-2.5 h-4 w-4 text-ink-400" /><input className="input w-56 max-w-full pr-9 max-sm:w-full" placeholder="مرجع / نزيل / جوال / شركة" value={String(filters.q ?? "")} onChange={(e) => set("q", e.target.value)} aria-label="بحث" /></div>
@@ -290,6 +306,7 @@ export default function StaffReservations() {
           </div>
         </div>
       </DataState>
+      </>}
 
       <Modal open={!!saveOpen} title="حفظ العرض" onClose={() => setSaveOpen(null)}>
         {saveOpen && (

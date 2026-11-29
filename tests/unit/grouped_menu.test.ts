@@ -14,7 +14,10 @@ it.each(ROLES)("NV91 grouping keeps every page of the flat menu reachable and ad
   // the property centre holds three admin pages as tabs: its members count as reachable, once
   const grouped = [...new Set([...g.top.flatMap((p) => [p.path, ...(p.label === "بيانات المنشأة" ? p.members ?? [] : [])]), ...g.adminGroups.flatMap((x) => x.items.map((p) => p.path))])].sort();
   // /admin/reservations is the same screen as the staff «الحجوزات» entry and is not listed twice (role_journeys.test.ts)
-  expect(grouped).toEqual(flat.filter((p) => p !== "/admin/reservations"));
+  // «السياسات» is a section of «قاعدة المعرفة»: it leaves the property tabs only for a person who also lists the knowledge page
+  // (a person with policies only keeps its tab), see policies_in_knowledge.test.ts
+  const foldedPolicies = flat.includes("/admin/knowledge") ? "/admin/policies" : null;
+  expect(grouped).toEqual(flat.filter((p) => p !== "/admin/reservations" && p !== foldedPolicies));
 });
 it.each(ROLES)("NV92 at most 12 top-level entries (%s)", (role) => {
   expect(topLevelCount(groupedMenu(role, allowsFor(role)))).toBeLessThanOrEqual(12);

@@ -1,3 +1,4 @@
+import { canReadGuestRows } from "../lib/guestReadAccess";
 import { financeControlRpcs } from "./financeControls";
 import type { FinanceControls } from "../lib/financeControls";
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -28,7 +29,7 @@ import { productRpcs, seedProducts } from "./products";
 import { journeyRpcs, seedJourney } from "./journey";
 import { checkMinAge, checkNameParts, checkPersonName, checkPhone, latinDigits, normalizePhone, normalizeUnitLicense, registrationTarget, validEmail, weakKeyboxCode } from "../lib/validation";
 import { COUNT, addDaysISO } from "../lib/utils";
-import { makePermissions, permissionRpcs } from "./permissions";
+import { makePermissions, permissionRpcs, demoIndividualAccess } from "./permissions";
 
 const KEY = "zaaer_demo_store_v9";
 /** seed() + the modules that add their own tables (keeps data.ts free of import cycles) */
@@ -306,7 +307,8 @@ function visible(table: string, r: Row): boolean {
   if (table === "staff_saved_views") return r.staff_id === m.id;   // own rows only (0040)
   // 0043: the money tables follow fn_sees_money (any money cell of the matrix); the guests of a stay keep their fixed roles
   if (["financial_vouchers", "reservation_charges", "invoices"].includes(table) && !seesMoney()) return false;
-  if (table === "reservation_guests" && !["owner", "manager", "supervisor", "finance"].includes(m.role)) return false;
+  // 0113: the guests of a stay are read by the same predicate the policy uses (legacy by role, individual mode by a page grant), not by role alone
+  if (table === "reservation_guests" && !canReadGuestRows(m.role, demoIndividualAccess())) return false;
   if (["keyboxes", "code_rotation_events", "access_delivery_events"].includes(table) && !["owner", "manager", "supervisor"].includes(m.role)) return false;
   if (table === "audit_events") return can("audit.log") && r.organization_id === m.organization_id && (r.category !== "security" || can("security"));
   if (table === "role_permissions") return m.role === "owner" && r.organization_id === m.organization_id;
@@ -331,6 +333,7 @@ function visible(table: string, r: Row): boolean {
   if (table === "product_order_lines") { const o = byId("product_orders", r.order_id); return !!o && seesMoney() && branches.includes(o.branch_id); }
   if (table === "day_closing_lines") { const cl = byId("day_closings", r.closing_id); return !!cl && (can("day.close") || can("day.close.approve")) && branches.includes(cl.branch_id); }
   if (table === "rate_calendar") return can("rates") && branches.includes(r.branch_id);
+  if (table === "rate_restrictions") return can("rates") && branches.includes(r.branch_id);   // 0158: same read scope as the price calendar
   if (table === "reservation_nights") return seesMoney() && branches.includes(r.branch_id);
   // the stay cycle (0033): inspections for the arrival and housekeeping staff, overdue reasons for the money roles, the review list for the owner
   if (table === "checkout_inspections") return ["owner", "manager", "supervisor", "finance", "housekeeping"].includes(m.role) && branches.includes(r.branch_id);
@@ -751,6 +754,41 @@ const rpcs: Record<string, (a: any) => any> = {
     }
     if (changed) { emit("rate_calendar"); audit(p.branch_id, "rates.updated", "rate_calendar", p.branch_id, { before: { cells: before, more: Math.max(changed - 400, 0) }, after: { changed, price_halalas: clear === "both" || clear === "price" ? null : setP ? Number(p.price_halalas) : null, platform_price_halalas: clear === "both" || clear === "platform" ? null : setPP ? Number(p.platform_price_halalas) : null, clear, from: p.from ?? null, to: p.to ?? null, cells: Array.isArray(p.cells) }, reason: p.reason ?? null }); }
     return { ok: true, changed, matched: cells.length }; },
+  // 0158 (tranche 1): stay restrictions per unit type and night — the same cap, range and cell rules as the price calendar
+  fn_rate_restrictions: ({ p_branch, p_from, p_to }) => { requireCap("rates"); requireBranch(p_branch); if (!p_from || !p_to || p_to < p_from || nightsBetween(p_from, p_to).length > 92) throw new Error("VALIDATION: range");
+    return { rows: T("rate_restrictions").filter((x) => x.branch_id === p_branch && x.night >= p_from && x.night <= p_to)
+      .map((x) => ({ category_id: x.category_id, night: x.night, min_stay: x.min_stay ?? null, closed_to_arrival: !!x.closed_to_arrival, stop_sell: !!x.stop_sell })) }; },
+  fn_rate_restrictions_set: ({ p }) => { requireCap("rates"); requireBranch(p.branch_id); const today = branchToday();
+    const clear = p.clear === true;
+    const setMin = p.min_stay != null && p.min_stay !== "", clearMin = p.clear_min_stay === true;
+    const setCTA = typeof p.closed_to_arrival === "boolean", setSS = typeof p.stop_sell === "boolean";
+    if (!clear && !setMin && !clearMin && !setCTA && !setSS) throw new Error("VALIDATION: restriction");
+    if (setMin && !(Number.isInteger(Number(p.min_stay)) && Number(p.min_stay) >= 2)) throw new Error("VALIDATION: min_stay");
+    const cats = T("room_categories").filter((c) => c.branch_id === p.branch_id && !c.archived_at);
+    let cells: Array<{ c: Row; night: string }>;
+    if (Array.isArray(p.cells)) cells = p.cells.map((x: Row) => ({ c: cats.find((c) => c.id === x.category_id)!, night: x.night })).filter((x: { c: Row | undefined }) => !!x.c);
+    else { if (!p.from || !p.to || p.to < p.from || nightsBetween(p.from, p.to).length > 731) throw new Error("VALIDATION: range"); const ids: string[] = Array.isArray(p.category_ids) ? p.category_ids : []; if (!ids.length) throw new Error("VALIDATION: categories");
+      const wd: number[] | null = Array.isArray(p.weekdays) && p.weekdays.length ? p.weekdays.map(Number) : null; const nights = [...nightsBetween(p.from, p.to), p.to].filter((d) => !wd || wd.includes(new Date(d + "T00:00:00Z").getUTCDay()));
+      cells = []; for (const night of nights) for (const c of cats.filter((x) => ids.includes(x.id))) cells.push({ c, night }); }
+    if (!cells.length) throw new Error("VALIDATION: cells"); if (cells.length > 5000) throw new Error("VALIDATION: too_many_cells");
+    for (const { night } of cells) if (night < today) throw new Error("VALIDATION: past_night");
+    const before: Row[] = []; let changed = 0;
+    for (const { c, night } of cells) {
+      const store = T("rate_restrictions"); const idx = store.findIndex((x) => x.category_id === c.id && x.night === night);
+      const old = idx >= 0 ? store[idx] : null;
+      const oldV = { min_stay: old?.min_stay ?? null, closed_to_arrival: !!old?.closed_to_arrival, stop_sell: !!old?.stop_sell };
+      const newV = clear ? { min_stay: null, closed_to_arrival: false, stop_sell: false }
+        : { min_stay: setMin ? Number(p.min_stay) : clearMin ? null : oldV.min_stay,
+            closed_to_arrival: setCTA ? !!p.closed_to_arrival : oldV.closed_to_arrival,
+            stop_sell: setSS ? !!p.stop_sell : oldV.stop_sell };
+      if (newV.min_stay === oldV.min_stay && newV.closed_to_arrival === oldV.closed_to_arrival && newV.stop_sell === oldV.stop_sell) continue;
+      if (newV.min_stay == null && !newV.closed_to_arrival && !newV.stop_sell) { if (old) store.splice(idx, 1); }   // all defaults: the row is deleted
+      else if (old) Object.assign(old, { ...newV, updated_by: staffId(), updated_at: nowISO() });
+      else store.push({ id: uid(), organization_id: ORG, branch_id: p.branch_id, category_id: c.id, night, ...newV, updated_by: staffId(), updated_at: nowISO(), created_at: nowISO() });
+      changed++; if (before.length < 400) before.push({ category_id: c.id, night, ...oldV });
+    }
+    if (changed) { emit("rate_restrictions"); audit(p.branch_id, "rates.restrictions_updated", "rate_restrictions", p.branch_id, { before: { cells: before, more: Math.max(changed - 400, 0) }, after: { changed, min_stay: setMin ? Number(p.min_stay) : clearMin ? null : undefined, closed_to_arrival: setCTA ? !!p.closed_to_arrival : undefined, stop_sell: setSS ? !!p.stop_sell : undefined, clear, from: p.from ?? null, to: p.to ?? null, cells: Array.isArray(p.cells) }, reason: p.reason ?? null }); }
+    return { ok: true, changed, matched: cells.length }; },
   fn_category_capacity_impact: ({ p_category, p_max_capacity }) => { requireCap("definitions"); const c = byId("room_categories", p_category); if (!c) throw new Error("NOT_FOUND"); requireBranch(c.branch_id); return capacityImpact(c.id, Number(p_max_capacity)); },
   fn_staff_quote: ({ p_branch, p_category, p_check_in, p_check_out, p_nightly_override, p_discount_halalas }) => !(can("res.create") || can("rates") || can("stay.extend") || can("room.assign")) ? null : quote(p_branch, p_category, p_check_in, p_check_out, p_nightly_override, p_discount_halalas ?? 0),
   fn_available_rooms: ({ p_branch, p_from, p_to, p_category, p_exclude_reservation }) => T("rooms").filter((r) => r.branch_id === p_branch && myBranches().includes(p_branch) && r.is_active && !r.archived_at && !["blocked", "out_of_service", "maintenance"].includes(r.status) && (!p_category || r.category_id === p_category) && roomAvailable(r.id, p_from, p_to, p_exclude_reservation)).map((r) => ({ room_id: r.id, room_number: r.room_number, category_id: r.category_id, category_name: byId("room_categories", r.category_id)?.name_ar, status: r.status, cleanliness: r.cleanliness, block_name: byId("blocks", r.block_id)?.name ?? null, floor_name: byId("floors", r.floor_id)?.name ?? null })).sort((a, b) => a.room_number.localeCompare(b.room_number, "en", { numeric: true })),
@@ -803,6 +841,19 @@ function createReservationUnit(p: any, groupRef: string | null) { requireCap("re
     const cat = byId("room_categories", p.category_id); if (!cat || cat.branch_id !== p.branch_id) throw new Error("BRANCH_MISMATCH: category"); if (cat.archived_at) throw new Error("CATEGORY_ARCHIVED: this unit type is archived"); const adults = p.adults ?? 1, comp = Math.max(p.companions ?? 0, details.length); if (adults < 1 || comp < 0) throw new Error("VALIDATION: guests"); if (adults + comp > cat.max_capacity) throw new Error("CAPACITY_EXCEEDED");
     // decision 69: one platform number per booking or group (the units of a group share it)
     if (ext && T("reservations").some((r) => r.source_id === src.id && r.external_ref === ext && (r.group_ref ?? r.id) !== (groupRef ?? "-"))) throw new Error("DUPLICATE_EXTERNAL_REF");
+    // 0158 (tranche 1): stay restrictions. No client key switches this off; the source ROW's kind decides the external treatment.
+    const restrViolations = stayRestrictionViolations(p.branch_id, cat.id, p.check_in, p.check_out);
+    // mirrors fn_staff_create_reservation + fn_stay_enforce_restrictions: the KEY present (non-null) without
+    // owner/manager rights is FORBIDDEN, never ignored; with the right, only a valid reason (3-500 chars) lifts.
+    if (p.restriction_override_reason !== undefined && p.restriction_override_reason !== null && !hasRole("owner", "manager")) throw new Error("FORBIDDEN: restriction_override");
+    const overrideReason = String(p.restriction_override_reason ?? "").trim();
+    const overrideOk = RESTRICTION_OVERRIDE && hasRole("owner", "manager") && overrideReason.length >= 3 && overrideReason.length <= 500;
+    let restrAction: "none" | "override" | "review" = "none";
+    if (restrViolations.length) {
+      if (overrideOk) restrAction = "override";
+      else if (stayRestrictionMode(src, ext) === "record_and_review") restrAction = "review";
+      else { const v = restrViolations[0]; throw new Error(`VALIDATION: ${RESTRICTION_ERR[v.rule]} (night ${v.night}, min ${v.min_stay ?? "-"})`); }
+    }
     const disc = Number(p.discount_halalas ?? 0); const ovr = p.nightly_rate_halalas == null || p.nightly_rate_halalas === "" ? null : Number(p.nightly_rate_halalas);
     const q = quoteStay({ branch_id: p.branch_id, category_id: p.category_id, check_in: p.check_in, check_out: p.check_out, source_id: src.id, nightly_rate_halalas: ovr, discount_halalas: disc });
     // a manual nightly price under what the stay would cost is a discount by another name: the owner's or a manager's (0030)
@@ -826,7 +877,42 @@ function createReservationUnit(p: any, groupRef: string | null) { requireCap("re
     // decision 4: the platform collected the stay → its receipt «آجل عبر المنصات», matched later against the platform's deposit
     if (platform && collects && f.total > 0) vch = rpcs.fn_create_voucher({ p: { kind: "receipt", reservation_id: id, amount_halalas: f.total, method: "ota_deferred", reference: ext, note: "قبضته المنصة عند الحجز", idempotency_key: "platform-collect:" + id } });
     audit(p.branch_id, "reservation.created", "reservation", id, { after: { internal_ref: ref, check_in: p.check_in, check_out: p.check_out, quote: q, arrival_time: arrival, departure_time: departure, companions: comp, group_ref: groupRef, guest_profile_id: gp.id, platform_booked_on: bookedOn, platform_collects: collects, platform_voucher: vch?.number ?? null } }); emit("reservation_guests");
+    // 0158: the restriction outcome in the same transaction — an override's audit row, or the external booking's review item
+    if (restrAction === "override") audit(p.branch_id, "reservation.restriction_override", "reservation", id, { after: { violations: restrViolations }, reason: overrideReason });
+    else if (restrAction === "review") { raiseRestrictionReview(r, restrViolations); audit(p.branch_id, "reservation.restriction_recorded", "reservation", id, { after: { violations: restrViolations, source: src.name, external_ref: ext } }); }
     return { ok: true, id, internal_ref: ref, quote: q, group_ref: groupRef, guest_profile_id: gp.id, platform_voucher: vch?.number ?? null }; }
+/** 0158 (tranche 1): the switch core, shared by the plain entry and the override wrapper (fn_staff_switch_room_core in SQL) */
+function switchRoomCore({ p_reservation, p_room, p_effective, p_reason, p_expected_version }: Row, liftRestrictionReason: string | null) { requireCap("room.assign"); nonEmpty(p_reason, "reason"); const r = byId("reservations", p_reservation); if (!r) throw new Error("RESERVATION_NOT_FOUND"); requireBranch(r.branch_id); checkVersion(r.version, p_expected_version);
+    if (!["confirmed", "checked_in", "pending_verification"].includes(r.status)) throw new Error("RESERVATION_STATUS_INVALID"); const today = branchToday(); const eff = p_effective ?? (today > r.check_in ? today : r.check_in); if (eff < r.check_in || eff >= r.check_out) throw new Error("VALIDATION: effective_date"); if (r.status === "checked_in" && eff > today) throw new Error("VALIDATION: effective_date");
+    const rm = byId("rooms", p_room); if (!rm || rm.branch_id !== r.branch_id) throw new Error("ROOM_NOT_FOUND"); if (r.room_id === p_room) throw new Error("SAME_ROOM"); if (r.status === "checked_in" && rm.cleanliness !== "clean") throw new Error("ROOM_NOT_CLEAN"); if (r.adults + r.companions > byId("room_categories", rm.category_id)!.max_capacity) throw new Error("CAPACITY_EXCEEDED");
+    // 0158 (tranche 1): a stop-sell night in the switched span binds a TYPE change before arrival (the switch path of
+    // fn_stay_enforce_restrictions); a resident's move and a same-type switch are exempt, and there is no external review here.
+    const swViolations = (["confirmed", "pending_verification"].includes(r.status) && r.room_category_id !== rm.category_id) ? stayRestrictionViolations(r.branch_id, rm.category_id, eff, r.check_out).filter((v) => v.rule === "stop_sell") : [];
+    const swLift = (liftRestrictionReason ?? "").trim(); const swOverride = RESTRICTION_OVERRIDE && swViolations.length > 0 && hasRole("owner", "manager") && swLift.length >= 3 && swLift.length <= 500;
+    if (swViolations.length && !swOverride) { const v = swViolations[0]; throw new Error(`VALIDATION: ${RESTRICTION_ERR[v.rule]} (night ${v.night}, min -)`); }
+    const old = T("reservation_allocations").find((a) => a.reservation_id === r.id && a.status === "active" && a.from_date <= eff && eff < a.to_date); let oldRoom: string | null = null;
+    if (old) { oldRoom = old.room_id; if (old.from_date === eff) { old.status = "cancelled"; old.closed_at = nowISO(); } else { old.to_date = eff; if (r.status === "checked_in") { old.status = "closed"; old.closed_at = nowISO(); } } if (r.status === "checked_in") createCleaningTask(r.branch_id, oldRoom!, r.id, "تبديل وحدة"); else { const orm = byId("rooms", oldRoom!)!; if (orm.status === "reserved") orm.status = "available"; } }
+    // B5 (0048): before check-in, another type re-prices the nights from the effective day; a platform-collected stay and a resident keep the price
+    const fromCat = r.room_category_id; const total0 = r.total_halalas; const reprice = ["confirmed", "pending_verification"].includes(r.status) && fromCat !== rm.category_id; let oldSum = 0; let newSum = 0;
+    if (r.room_category_id !== rm.category_id) r.room_category_id = rm.category_id;
+    // the new unit's code is delivered as its own step (0033): nothing marks it the guest's before that; a unit without a box takes its key at reception
+    allocate(r.id, p_room, eff, r.check_out, "switch: " + p_reason);
+    if (reprice) {
+      ensureNights(r.id); const gone = T("reservation_nights").filter((x) => x.reservation_id === r.id && x.status === "active" && x.night >= eff && x.night < r.check_out);
+      oldSum = gone.reduce((s, x) => s + x.price_halalas, 0); for (const x of gone) Object.assign(x, { status: "removed", removed_at: nowISO(), removed_by: staffId(), removed_reason: "تبديل وحدة: " + p_reason });
+      if (oldSum !== 0) addCharge(r.id, "adjustment", "تبديل وحدة: إلغاء سعر النوع السابق", 1, -oldSum, true, p_reason, null, eff, r.check_out);
+      const src = byId("booking_sources", r.source_id); const runs = stayRuns(stayPrices(rm.category_id, eff, r.check_out, !!src && src.kind !== "direct", null, eff === r.check_in)); newSum = bookNights(r.id, runs, "تبديل وحدة", p_reason);
+      const act = T("reservation_nights").filter((x) => x.reservation_id === r.id && x.status === "active");
+      const disc = T("reservation_charges").filter((c) => c.reservation_id === r.id && c.kind === "discount").reduce((s, c) => s - c.total_halalas, 0);
+      if (disc > act.reduce((s, x) => s + x.price_halalas, 0)) throw new Error("VALIDATION: discount_exceeds_rent");
+      if (act.length) r.nightly_rate_halalas = roundHalfUp(act.reduce((s, x) => s + x.price_halalas, 0) / act.length);
+      if (eff === r.check_in && r.price_basis !== "manual") r.price_basis = runs.some((x) => x.basis === "monthly") ? "monthly" : runs.some((x) => x.basis === "weekly") ? "weekly" : "daily";
+      recompute(r.id);
+    }
+    const keptReason = reprice ? null : fromCat === rm.category_id ? "same_type" : "in_house"; const newKb = hasKeybox(p_room); if (r.status === "checked_in") { rm.status = "occupied"; Object.assign(r, { access_status: newKb ? "approved" : "key_handed", keybox_delivered: false }); }
+    r.version++; r.updated_at = nowISO(); emit("rooms"); emit("reservations"); audit(r.branch_id, "reservation.room_switched", "reservation", r.id, { before: { room_id: oldRoom, category_id: fromCat, total_halalas: total0 }, after: { room_id: p_room, effective: eff, category_id: rm.category_id, repriced: reprice, old_nights_halalas: oldSum, new_nights_halalas: newSum, total_halalas: r.total_halalas }, reason: p_reason }); if (swOverride) audit(r.branch_id, "reservation.restriction_override", "reservation", r.id, { after: { mode: "switch", violations: swViolations, effective: eff, room_id: p_room }, reason: swLift });
+    return { ok: true, from_room: oldRoom, to_room: p_room, effective: eff, entry_code_review_required: r.status === "checked_in", code_delivery_required: r.status === "checked_in" && newKb, repriced: reprice, price_delta_halalas: newSum - oldSum, price_kept_reason: keptReason }; }
+
 const rpcsMore: Record<string, (a: any) => any> = {
   // 0145: role-aware read sources (mirror the SQL: own branches, page rules of the table, money masked by role)
   fn_reservation_cards: ({ p_branch, p_status, p_today_only }) => {
@@ -852,6 +938,14 @@ const rpcsMore: Record<string, (a: any) => any> = {
     r.company_vat_number = p_vat ?? null; r.company_address = p_address ?? null; r.company_po_box = p_po_box === undefined ? (r.company_po_box ?? null) : (p_po_box ?? null); r.version++; r.updated_at = nowISO(); emit("reservations"); audit(r.branch_id, "reservation.company_tax_set", "reservation", r.id, { after: { company_vat_number: r.company_vat_number } }); return { ok: true }; }),
   fn_staff_amend_stay: ({ p_reservation, p_new_check_out, p_pricing_mode, p_reason, p_expected_version }) => { requireCap("stay.extend"); nonEmpty(p_reason, "reason"); if (!["keep_rate", "reprice"].includes(p_pricing_mode)) throw new Error("VALIDATION: pricing_mode"); const r = byId("reservations", p_reservation); if (!r) throw new Error("RESERVATION_NOT_FOUND"); requireBranch(r.branch_id); checkVersion(r.version, p_expected_version);
     return amendStayInternal(r, p_new_check_out, p_pricing_mode, p_reason, true); },
+  // 0158 (amendment 1): extension past a stop-sell night by the owner or a manager, with a recorded override reason.
+  // The check is lifted only by the argument passed AFTER this in-function role check — never by a session value.
+  fn_staff_amend_stay_override: ({ p }) => { requireCap("stay.extend"); if (!hasRole("owner", "manager")) throw new Error("FORBIDDEN: restriction_override");
+    nonEmpty(p.reason, "reason"); if (!["keep_rate", "reprice"].includes(p.pricing_mode)) throw new Error("VALIDATION: pricing_mode");
+    const r = byId("reservations", p.reservation_id); if (!r) throw new Error("RESERVATION_NOT_FOUND"); requireBranch(r.branch_id); checkVersion(r.version, p.expected_version);
+    const ovReason = String(p.restriction_override_reason ?? "").trim();
+    if (ovReason.length < 3 || ovReason.length > 500) return amendStayInternal(r, p.new_check_out, p.pricing_mode, p.reason, true);   // not an override: the normal check applies
+    return amendStayInternal(r, p.new_check_out, p.pricing_mode, p.reason, true, ovReason); },
   // B4 (0048): the platform's fields corrected before arrival and before «طابقتُ مع المنصة»; the group's units change together
   fn_staff_update_platform: ({ p_reservation, p, p_reason, p_expected_version }) => atomically(() => { requireCap("res.create"); nonEmpty(p_reason, "reason"); const r = byId("reservations", p_reservation); if (!r) throw new Error("RESERVATION_NOT_FOUND"); requireBranch(r.branch_id); checkVersion(r.version, p_expected_version);
     const src = byId("booking_sources", r.source_id); if (!src || src.kind !== "external") throw new Error("VALIDATION: not_platform");
@@ -888,30 +982,9 @@ const rpcsMore: Record<string, (a: any) => any> = {
       audit(u.branch_id, "reservation.platform_updated", "reservation", u.id, { before: { ...before, source_id: src.id }, after: { external_ref: ext, source_id: nsrc.id, platform_booked_on: booked, platform_collects: collects, vouchers, old_nights_halalas: oldSum, new_nights_halalas: newSum, total_halalas: u.total_halalas }, reason: p_reason });
     }
     emit("reservations"); return { ok: true, units: n, vouchers, repriced, finance: financeOf(r.id) }; }),
-  fn_staff_switch_room: ({ p_reservation, p_room, p_effective, p_reason, p_expected_version }) => atomically(() => { requireCap("room.assign"); nonEmpty(p_reason, "reason"); const r = byId("reservations", p_reservation); if (!r) throw new Error("RESERVATION_NOT_FOUND"); requireBranch(r.branch_id); checkVersion(r.version, p_expected_version);
-    if (!["confirmed", "checked_in", "pending_verification"].includes(r.status)) throw new Error("RESERVATION_STATUS_INVALID"); const today = branchToday(); const eff = p_effective ?? (today > r.check_in ? today : r.check_in); if (eff < r.check_in || eff >= r.check_out) throw new Error("VALIDATION: effective_date"); if (r.status === "checked_in" && eff > today) throw new Error("VALIDATION: effective_date");
-    const rm = byId("rooms", p_room); if (!rm || rm.branch_id !== r.branch_id) throw new Error("ROOM_NOT_FOUND"); if (r.room_id === p_room) throw new Error("SAME_ROOM"); if (r.status === "checked_in" && rm.cleanliness !== "clean") throw new Error("ROOM_NOT_CLEAN"); if (r.adults + r.companions > byId("room_categories", rm.category_id)!.max_capacity) throw new Error("CAPACITY_EXCEEDED");
-    const old = T("reservation_allocations").find((a) => a.reservation_id === r.id && a.status === "active" && a.from_date <= eff && eff < a.to_date); let oldRoom: string | null = null;
-    if (old) { oldRoom = old.room_id; if (old.from_date === eff) { old.status = "cancelled"; old.closed_at = nowISO(); } else { old.to_date = eff; if (r.status === "checked_in") { old.status = "closed"; old.closed_at = nowISO(); } } if (r.status === "checked_in") createCleaningTask(r.branch_id, oldRoom!, r.id, "تبديل وحدة"); else { const orm = byId("rooms", oldRoom!)!; if (orm.status === "reserved") orm.status = "available"; } }
-    // B5 (0048): before check-in, another type re-prices the nights from the effective day; a platform-collected stay and a resident keep the price
-    const fromCat = r.room_category_id; const total0 = r.total_halalas; const reprice = ["confirmed", "pending_verification"].includes(r.status) && fromCat !== rm.category_id; let oldSum = 0; let newSum = 0;
-    if (r.room_category_id !== rm.category_id) r.room_category_id = rm.category_id;
-    // the new unit's code is delivered as its own step (0033): nothing marks it the guest's before that; a unit without a box takes its key at reception
-    allocate(r.id, p_room, eff, r.check_out, "switch: " + p_reason);
-    if (reprice) {
-      ensureNights(r.id); const gone = T("reservation_nights").filter((x) => x.reservation_id === r.id && x.status === "active" && x.night >= eff && x.night < r.check_out);
-      oldSum = gone.reduce((s, x) => s + x.price_halalas, 0); for (const x of gone) Object.assign(x, { status: "removed", removed_at: nowISO(), removed_by: staffId(), removed_reason: "تبديل وحدة: " + p_reason });
-      if (oldSum !== 0) addCharge(r.id, "adjustment", "تبديل وحدة: إلغاء سعر النوع السابق", 1, -oldSum, true, p_reason, null, eff, r.check_out);
-      const src = byId("booking_sources", r.source_id); const runs = stayRuns(stayPrices(rm.category_id, eff, r.check_out, !!src && src.kind !== "direct", null, eff === r.check_in)); newSum = bookNights(r.id, runs, "تبديل وحدة", p_reason);
-      const act = T("reservation_nights").filter((x) => x.reservation_id === r.id && x.status === "active");
-      const disc = T("reservation_charges").filter((c) => c.reservation_id === r.id && c.kind === "discount").reduce((s, c) => s - c.total_halalas, 0);
-      if (disc > act.reduce((s, x) => s + x.price_halalas, 0)) throw new Error("VALIDATION: discount_exceeds_rent");
-      if (act.length) r.nightly_rate_halalas = roundHalfUp(act.reduce((s, x) => s + x.price_halalas, 0) / act.length);
-      if (eff === r.check_in && r.price_basis !== "manual") r.price_basis = runs.some((x) => x.basis === "monthly") ? "monthly" : runs.some((x) => x.basis === "weekly") ? "weekly" : "daily";
-      recompute(r.id);
-    }
-    const keptReason = reprice ? null : fromCat === rm.category_id ? "same_type" : "in_house"; const newKb = hasKeybox(p_room); if (r.status === "checked_in") { rm.status = "occupied"; Object.assign(r, { access_status: newKb ? "approved" : "key_handed", keybox_delivered: false }); }
-    r.version++; r.updated_at = nowISO(); emit("rooms"); emit("reservations"); audit(r.branch_id, "reservation.room_switched", "reservation", r.id, { before: { room_id: oldRoom, category_id: fromCat, total_halalas: total0 }, after: { room_id: p_room, effective: eff, category_id: rm.category_id, repriced: reprice, old_nights_halalas: oldSum, new_nights_halalas: newSum, total_halalas: r.total_halalas }, reason: p_reason }); return { ok: true, from_room: oldRoom, to_room: p_room, effective: eff, entry_code_review_required: r.status === "checked_in", code_delivery_required: r.status === "checked_in" && newKb, repriced: reprice, price_delta_halalas: newSum - oldSum, price_kept_reason: keptReason }; }),
+  fn_staff_switch_room: ({ p_reservation, p_room, p_effective, p_reason, p_expected_version }) => atomically(() => switchRoomCore({ p_reservation, p_room, p_effective, p_reason, p_expected_version }, null)),
+  // 0158 (amendment 1): the stop-sell switch override — the right is checked before the core runs, as in the SQL wrapper
+  fn_staff_switch_room_override: ({ p }) => atomically(() => { requireCap("room.assign"); const r0 = byId("reservations", p.reservation_id); if (!r0) throw new Error("RESERVATION_NOT_FOUND"); requireBranch(r0.branch_id); if (!hasRole("owner", "manager")) throw new Error("FORBIDDEN: restriction_override"); return switchRoomCore({ p_reservation: p.reservation_id, p_room: p.room_id, p_effective: p.effective_date ?? null, p_reason: p.reason, p_expected_version: p.expected_version ?? null }, String(p.restriction_override_reason ?? "")); }),
   fn_staff_adjust_price: ({ p_reservation, p_kind, p_amount_halalas, p_description, p_reason, p_expected_version }) => { if (!["discount", "adjustment", "penalty", "addon"].includes(p_kind)) throw new Error("VALIDATION: kind"); if (p_kind === "adjustment") requireCap("price.adjust"); else if (p_kind === "discount") requireAnyCap(["disc.before", "disc.after"]); else requireCap("charges.add"); nonEmpty(p_reason, "reason"); if (!p_amount_halalas || (p_kind !== "adjustment" && p_amount_halalas < 0)) throw new Error("VALIDATION: amount"); const r = byId("reservations", p_reservation); if (!r) throw new Error("RESERVATION_NOT_FOUND"); requireBranch(r.branch_id); checkVersion(r.version, p_expected_version); if (["cancelled", "rejected", "closed", "no_show"].includes(r.status)) throw new Error("RESERVATION_STATUS_INVALID");
     if (Math.abs(Number(p_amount_halalas)) > 10000000000) throw new Error("VALIDATION: amount_too_large");
     if (p_kind === "discount") { ensureNights(r.id); const act = T("reservation_nights").filter((x) => x.reservation_id === r.id && x.status === "active"); checkDiscount(r.room_category_id, r.branch_id, act.length, act.reduce((s, x) => s + x.price_halalas, 0), discountsOf(r.id), p_amount_halalas, ["checked_in", "checked_out"].includes(r.status)); }
@@ -2259,7 +2332,7 @@ Object.assign(rpcs, permissionRpcs({ T, me, staffId, emit, atomically: <V,>(fn: 
 /** fn_amend_stay_internal (0070): the extension or shortening of a stay without the caller's checks — the reception's
  *  «تمديد» checks its caller first; the journey asks it for the guest's night and to give back a night held and not paid
  *  (staffRules false: neither the weekly stay's rule nor «not before today») */
-function amendStayInternal(r: Row, p_new_check_out: string, p_pricing_mode: string, p_reason: string, staffRules: boolean) {
+function amendStayInternal(r: Row, p_new_check_out: string, p_pricing_mode: string, p_reason: string, staffRules: boolean, liftRestrictionReason: string | null = null) {
     if (!["confirmed", "checked_in", "pending_verification"].includes(r.status)) throw new Error("RESERVATION_STATUS_INVALID"); if (p_new_check_out <= r.check_in) throw new Error("VALIDATION: dates"); if (staffRules && r.status === "checked_in" && p_new_check_out <= branchToday() && p_new_check_out < r.check_out) throw new Error("VALIDATION: checkout_in_past");
     const delta = Math.round((Date.parse(p_new_check_out) - Date.parse(r.check_out)) / 86400000); if (delta === 0) return { ok: true, unchanged: true };
     // decision 3: a night unpaid past its deadline stops the extension until it is paid or a reason is recorded
@@ -2267,6 +2340,19 @@ function amendStayInternal(r: Row, p_new_check_out: string, p_pricing_mode: stri
     // leaving a weekly or monthly stay early is settled by the owner or a manager (decision 15)
     if (staffRules && delta < 0 && ["weekly", "monthly"].includes(r.price_basis) && !hasRole("owner", "manager")) throw new Error("FORBIDDEN: shortening a weekly or monthly stay requires manager");
     const before = { check_out: r.check_out, total_halalas: r.total_halalas }; ensureNights(r.id);
+    // 0158 (tranche 1): the ADDED nights are checked BEFORE anything is mutated, stop sell only (arrival and min stay
+    // belong to the original arrival); shortening is never blocked. The lift argument exists only after the role check
+    // in fn_staff_amend_stay_override (amendment 1). A refusal leaves the allocation and the stay untouched.
+    let restrAdded: Row[] = []; let restrAct: "none" | "override" | "review" = "none";
+    if (delta > 0) {
+      restrAdded = stayRestrictionViolations(r.branch_id, r.room_category_id, r.check_out, p_new_check_out).filter((v) => v.rule === "stop_sell");
+      if (restrAdded.length) {
+        const src0 = byId("booking_sources", r.source_id);
+        if (liftRestrictionReason && liftRestrictionReason.trim().length >= 3 && liftRestrictionReason.trim().length <= 500 && hasRole("owner", "manager")) restrAct = "override";
+        else if (stayRestrictionMode(src0, r.external_ref) === "record_and_review") restrAct = "review";
+        else { const v = restrAdded[0]; throw new Error(`VALIDATION: restriction_stop_sell (night ${v.night}, min -)`); }
+      }
+    }
     const a = T("reservation_allocations").filter((x) => x.reservation_id === r.id && x.status === "active").sort((x, y) => (x.to_date < y.to_date ? 1 : -1))[0];
     if (a) { if (a.to_date !== r.check_out) throw new Error("ALLOCATION_MISMATCH"); if (p_new_check_out <= a.from_date) throw new Error("VALIDATION: dates"); if (T("reservation_allocations").some((o) => o.id !== a.id && o.room_id === a.room_id && o.status === "active" && overlaps(o.from_date, o.to_date, a.from_date, p_new_check_out))) throw new Error("ALLOCATION_CONFLICT: room is allocated during the added period"); a.to_date = p_new_check_out; emit("reservation_allocations"); }
     let refund = 0;
@@ -2287,7 +2373,11 @@ function amendStayInternal(r: Row, p_new_check_out: string, p_pricing_mode: stri
     }
     const act = T("reservation_nights").filter((x) => x.reservation_id === r.id && x.status === "active");
     // (the guest's choice, the late hours and the instructions belong to the day of departure: a new day asks again — 0070)
-    r.check_out = p_new_check_out; r.checkout_choice = null; r.checkout_choice_at = null; r.late_checkout_until = null; r.departure_instructions_at = null; if (act.length) r.nightly_rate_halalas = roundHalfUp(act.reduce((s, x) => s + x.price_halalas, 0) / act.length); r.version++; const f = recompute(r.id)!; audit(r.branch_id, "reservation.departure_changed", "reservation", r.id, { before, after: { check_out: p_new_check_out, total_halalas: r.total_halalas, delta_nights: delta }, reason: p_reason }); return { ok: true, delta_nights: delta, finance: f };
+    r.check_out = p_new_check_out; r.checkout_choice = null; r.checkout_choice_at = null; r.late_checkout_until = null; r.departure_instructions_at = null; if (act.length) r.nightly_rate_halalas = roundHalfUp(act.reduce((s, x) => s + x.price_halalas, 0) / act.length); r.version++; const f = recompute(r.id)!; audit(r.branch_id, "reservation.departure_changed", "reservation", r.id, { before, after: { check_out: p_new_check_out, total_halalas: r.total_halalas, delta_nights: delta }, reason: p_reason });
+    // 0158: the restriction outcome after the extension succeeded
+    if (restrAct === "override") audit(r.branch_id, "reservation.restriction_override", "reservation", r.id, { after: { violations: restrAdded, extended_to: p_new_check_out }, reason: liftRestrictionReason });
+    else if (restrAct === "review") { raiseRestrictionReview(r, restrAdded); audit(r.branch_id, "reservation.restriction_recorded", "reservation", r.id, { after: { violations: restrAdded, extended_to: p_new_check_out } }); }
+    return { ok: true, delta_nights: delta, finance: f };
 }
 /** fn_room_free_internal (0070): the room's allocations and an overstay, whoever asks (a guest's page asks too) */
 function roomFreeInternal(roomId: string, from: string, to: string, exclude: string | null) {
@@ -2542,6 +2632,38 @@ function checkPriceBand(categoryId: string, nightly: number | null, dir: "both" 
   if (dir !== "min" && lim.max != null && nightly > lim.max) throw new Error("PRICE_ABOVE_LIMIT: " + lim.max);
 }
 const discountsOf = (resId: string) => T("reservation_charges").filter((c) => c.reservation_id === resId && c.kind === "discount").reduce((s, c) => s + roundHalfUp(Math.abs(Number(c.quantity) * c.unit_price_halalas)), 0);
+// ---- 0158 (tranche 1): stay restrictions — min stay, closed to arrival, stop sell, per unit type and night ----
+// User decision 2026-11-28 20:02: the owner or a manager may override a restriction with a recorded reason; every other
+// role stays bound. Flip this one constant back to false for a hard block for everyone (contract amendment 1).
+const RESTRICTION_OVERRIDE = true;
+// User decision 2026-11-28 20:04: a booking the staff member attests came confirmed from an external platform is
+// RECORDED with a review item instead of refused (contract amendment 2). 'block' treats it like a direct booking.
+const EXTERNAL_CONFIRMED_BOOKING_MODE: "block" | "record_and_review" = "record_and_review";
+/** The violated rules of a stay on a unit type over [check_in, check_out): arrival rules on the arrival night, stop sell on any stay night */
+function stayRestrictionViolations(branchId: string, categoryId: string, ci: string, co: string): Row[] {
+  // the past is settled: only today and later can be restricted (fn_stay_check_restrictions does the same)
+  const today = branchToday(branchId);
+  const rows = T("rate_restrictions").filter((x) => x.branch_id === branchId && x.category_id === categoryId && x.night >= ci && x.night < co && x.night >= today);
+  const out: Row[] = [];
+  const arr = rows.find((x) => x.night === ci);
+  if (arr?.closed_to_arrival) out.push({ rule: "closed_to_arrival", night: ci });
+  const nights = nightsBetween(ci, co).length;
+  if (arr?.min_stay != null && nights < arr.min_stay) out.push({ rule: "min_stay", night: ci, min_stay: arr.min_stay, nights });
+  for (const x of rows) if (x.stop_sell) out.push({ rule: "stop_sell", night: x.night });
+  return out;
+}
+const RESTRICTION_ERR: Record<string, string> = { min_stay: "restriction_min_stay", closed_to_arrival: "restriction_closed_arrival", stop_sell: "restriction_stop_sell" };
+/** amendment 2: staff-attested provenance — the source ROW's kind is 'external' and a platform number is present.
+ *  That is what the staff member entered, not a platform confirmation; a future verified channel feed upgrades this one function. */
+function stayRestrictionMode(src: Row | undefined | null, externalRef: string | null): "block" | "record_and_review" {
+  return EXTERNAL_CONFIRMED_BOOKING_MODE === "record_and_review" && !!src && src.kind === "external" && !!externalRef ? "record_and_review" : "block";
+}
+/** amendment 2: one review item per reservation recorded despite a violated restriction (same transaction, branch scope as today) */
+function raiseRestrictionReview(r: Row, violations: Row[]) {
+  const src = byId("booking_sources", r.source_id);
+  addReview(r.branch_id, "stay_restriction_conflict", "reservation", r.id, r.id, "حجز من منصة خارجية يخالف قيود الإقامة", null, { violations, source: src?.name ?? null, external_ref: r.external_ref ?? null });
+}
+
 /** The quote of a stay, exactly as the reservation would store it, and how much discount the caller may give (fn_quote_stay). */
 function quoteStay(p: Row) {
   requireBranch(p.branch_id); const ci = p.check_in, co = p.check_out; if (!ci || !co || co <= ci) throw new Error("VALIDATION: dates");
@@ -2560,7 +2682,11 @@ function quoteStay(p: Row) {
   const myMax = can("disc.after") ? rentGross : can("disc.before") ? supMax : 0;
   return { nights: n, runs, channel: platform ? "platform" : "system", basis: ovr != null ? "manual" : !periods ? "daily" : n >= 30 && c.monthly_price_halalas ? "monthly" : n >= 7 && c.weekly_price_halalas ? "weekly" : "daily",
     nightly_rate: roundHalfUp(rentGross / n), rent_gross: rentGross, computed_rent: computed, rent: rentNet, discount: d.net, tax: tax + d.tax, total: rentNet + d.net + tax + d.tax,
-    tax_rate_bp: b.tax_rate_bp, prices_include_tax: b.prices_include_tax, min_nightly: c.min_nightly_halalas ?? null, discount_max: myMax, supervisor_discount_max: supMax, supervisor_max_discount_bp: b.supervisor_max_discount_bp ?? 0 };
+    tax_rate_bp: b.tax_rate_bp, prices_include_tax: b.prices_include_tax, min_nightly: c.min_nightly_halalas ?? null, discount_max: myMax, supervisor_discount_max: supMax, supervisor_max_discount_bp: b.supervisor_max_discount_bp ?? 0,
+    // 0158: what these dates break (never raised here), whether the caller may override it, and how the chosen source is treated
+    restrictions: stayRestrictionViolations(p.branch_id, c.id, ci, co),
+    can_override: RESTRICTION_OVERRIDE && hasRole("owner", "manager"),
+    restriction_mode: EXTERNAL_CONFIRMED_BOOKING_MODE === "record_and_review" && platform ? "record_and_review" : "block" };
 }
 /** The upcoming stays of a type with more guests than a new capacity (decision 32). */
 function capacityImpact(categoryId: string, maxCapacity: number) {
@@ -2772,7 +2898,7 @@ function invoke(name: string, opts: any, trustedService = false) {
   }
   if (name === "bank-mail") { if (!can("bank.manage")) return { data: null, error: { message: "forbidden" } }; return { data: { configured: false, fetched: 0, results: [], demo: true }, error: null }; }
   if (name === "ai-health") return { data: { configured: false, ok: false, model: null, error: "وضع العرض التجريبي — لا مزود متصل" }, error: null };
-  if (name === "ai-ops") { if (body.mode === "briefing") { const ctx = rpcs.fn_ai_ops_context({ p_branch: body.branch_id, p_date: body.date ?? null }); if (!ctx) return { data: null, error: { message: "forbidden" } }; const b = buildBriefing(ctx, Date.now(), "Asia/Riyadh"); return { data: { ...b, insights: null, mode: "deterministic", ai_status: "demo", generated_at: ctx.generated_at, date: ctx.summary?.date }, error: null }; } const r = opsChat(body); return r.error ? { data: null, error: r.error } : { data: r.data, error: null }; }
+  if (name === "ai-ops") { if (body.mode === "briefing") { const ctx = rpcs.fn_ai_ops_context({ p_branch: body.branch_id, p_date: body.date ?? null }); if (!ctx) return { data: null, error: { message: "forbidden" } }; const b = buildBriefing(ctx, Date.now() + Number((typeof sessionStorage !== "undefined" && sessionStorage.getItem("zaaer_demo_briefing_age_ms")) || 0), "Asia/Riyadh");   /* test support, demo only: ages the clock the briefing reads, to show the stale-reading state */ return { data: { ...b, insights: null, mode: "deterministic", ai_status: "demo", generated_at: ctx.generated_at, date: ctx.summary?.date }, error: null }; } const r = opsChat(body); return r.error ? { data: null, error: r.error } : { data: r.data, error: null }; }
   if (name === "ai-reception") {
     const branch=body.branch_id; const bbScope=byId("branches",branch);
     const organizationId=trustedService ? bbScope?.organization_id : me()?.organization_id ?? guestOrg();

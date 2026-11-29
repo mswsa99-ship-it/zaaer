@@ -13,7 +13,27 @@
  *    reason and one audit row (category security) listing every cell before and after.
  */
 import { nowISO, type Row } from "./data";
+import { EMPTY_INDIVIDUAL, type IndividualPermissions, type PageGrants } from "../lib/individualPermissions";
 import { PERMISSION_CATALOG, EDITABLE_ROLES, MONEY_PERMISSIONS, permissionRow } from "../lib/permissionCatalog";
+
+/** TEST SUPPORT, demo backend only (this file is never part of the production client): a browser test may set sessionStorage
+ *  "zaaer_demo_page_access" to {"pages":{"/admin/policies":{"view":true}}} to see the screens as an individual-mode account.
+ *  Nothing is stored, no account or permission row changes, and without the key the response is exactly as before. */
+function demoPageAccessOverride(): { page_access?: unknown } {
+  try {
+    const raw = typeof sessionStorage === "undefined" ? null : sessionStorage.getItem("zaaer_demo_page_access");
+    if (!raw) return {};
+    const v = JSON.parse(raw) as { pages?: unknown; sensitive?: unknown };
+    return { page_access: { mode: "individual", revision: 1, pages: v.pages ?? {}, sensitive: Array.isArray(v.sensitive) ? (v.sensitive as string[]) : [], home_page: null } };
+  } catch { return {}; }
+}
+
+/** What the session's page access is, as the client holds it (legacy when no test override is set): the demo gate on reservation_guests reads it like the 0113 policy does. */
+export function demoIndividualAccess(): IndividualPermissions {
+  const o = demoPageAccessOverride() as { page_access?: { mode?: string; revision?: number; pages?: PageGrants; sensitive?: string[] } };
+  const a = o.page_access;
+  return a ? { mode: "individual", revision: a.revision ?? 1, pages: a.pages ?? {}, sensitive: a.sensitive ?? [], homePage: null } : EMPTY_INDIVIDUAL;
+}
 
 export interface PermissionsCtx {
   T: (t: string) => Row[];
@@ -105,7 +125,11 @@ export function permissionRpcs(c: PermissionsCtx, p: Permissions): Record<string
     fn_my_permissions: () => {
       const m = me(); if (!m) return { role: null, allowed: [], full: [], sees_money: false };
       const sorted = [...PERMISSION_CATALOG].sort((a, b) => a.sort - b.sort);
-      return { role: m.role, allowed: sorted.filter((r) => can(r.code)).map((r) => r.code), full: sorted.filter((r) => capFull(r.code)).map((r) => r.code), sees_money: seesMoney() };
+      const base = { role: m.role, allowed: sorted.filter((r) => can(r.code)).map((r) => r.code), full: sorted.filter((r) => capFull(r.code)).map((r) => r.code), sees_money: seesMoney() };
+      const o = demoPageAccessOverride() as { page_access?: { sensitive?: string[] } };
+      // an individual-mode account that holds a sensitive grant holds that capability (the real server derives it the same way)
+      const extra = (o.page_access?.sensitive ?? []).filter((c) => !base.allowed.includes(c));
+      return { ...base, allowed: [...base.allowed, ...extra], full: [...base.full, ...extra.filter((c) => !base.full.includes(c))], ...o };
     },
     // the matrix as the owner edits it: every row, every role, its current value, the approved default
     fn_permissions_matrix: () => {

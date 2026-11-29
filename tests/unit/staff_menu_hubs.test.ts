@@ -37,7 +37,10 @@ describe("staff menu with centres (6.2)", () => {
     it(`${role}: Review tabs and Room Service tabs are the same pages as before, inside Finance and Room Service`, () => {
       const finance = hubTabs("finance", role).map((p) => p.path);
       const service = hubTabs("service", role).map((p) => p.path);
-      expect(finance.filter((p) => p === "/staff/day-close" || p === "/staff/platforms")).toEqual([...WAS[role].review]);
+      // «مطابقة المنصات» moved from the finance centre to the guest centre (user approval 29 Nov 01:18): same roles, so the union is unchanged
+      const guest = hubTabs("guest", role).map((p) => p.path);
+      expect([...finance.filter((p) => p === "/staff/day-close"), ...guest.filter((p) => p === "/staff/platforms")]).toEqual([...WAS[role].review]);
+      expect(finance).not.toContain("/staff/platforms");
       expect(service).toEqual([...WAS[role].service]);
       // the finance entry of a role with no payments tab leads to a page it may open (the first tab it has)
       const menu = staffMenu(role).find((m) => m.label === "المالية");

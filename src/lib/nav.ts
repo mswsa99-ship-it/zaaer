@@ -107,7 +107,7 @@ export const PAGES: readonly NavPage[] = [
   // 0033: the day's follow-up (overdue nights, departures not closed, late departures) and the per-employee day (decision 5)
   { path: "/staff/followups", label: "متابعة الإقامات", icon: BellRing, hub: "guest", area: "staff", roles: MONEY_ROLES, cap: MONEY_CAPS },
   // decision 4: today's and tomorrow's platform arrivals, matched against the platform (the supervisor's daily list)
-  { path: "/staff/platforms", label: "مطابقة المنصات", icon: Link2, hub: "finance", area: "staff", roles: ["owner", "manager", "supervisor"] },
+  { path: "/staff/platforms", label: "مطابقة المنصات", tabLabel: "منصات", icon: Link2, hub: "guest", area: "staff", roles: ["owner", "manager", "supervisor"] },
   { path: "/staff/day-summary", label: "ملخص اليوم", icon: ClipboardList, hub: "finance", area: "staff", roles: MONEY_ROLES, cap: MONEY_CAPS },
   { path: "/staff/housekeeping", label: "خدمة الغرف", tabLabel: "المهام والتنظيف", icon: Sparkles, hub: "service", area: "staff", roles: ALL_STAFF },
   { path: "/staff/codes", label: "الرموز", icon: KeyRound, hub: "service", area: "staff", roles: CODES_ROLES, cap: ["keybox.code"] },
@@ -215,16 +215,26 @@ export function staffNav(role: string | null | undefined, allows?: Allows): NavP
 
 /** The order of a centre's tabs (the first it has is where its menu link leads). */
 const HUB_ORDER: Record<HubId, string[]> = {
-  guest: ["/staff/access-approvals", "/staff/arrivals", "/staff/identity-verification", "/staff/journey", "/staff/followups", "/staff/inbox"],
-  finance: ["/staff/payments", "/staff/orders", "/staff/expenses", "/staff/ledger", "/staff/accounts", "/staff/bank", "/staff/pos-settlement", "/staff/day-summary", "/staff/day-close", "/staff/platforms", "/admin/review"],
+  guest: ["/staff/access-approvals", "/staff/arrivals", "/staff/identity-verification", "/staff/journey", "/staff/followups", "/staff/platforms", "/staff/inbox"],
+  finance: ["/staff/payments", "/staff/orders", "/staff/expenses", "/staff/ledger", "/staff/accounts", "/staff/bank", "/staff/pos-settlement", "/staff/day-summary", "/staff/day-close", "/admin/review"],
   service: ["/staff/housekeeping", "/staff/codes", "/staff/tickets"],
   property: ["/admin/branches", "/admin/policies", "/admin/knowledge"],
 };
+/**
+ * Where «السياسات» lives for a person: "section" of the knowledge page (they can open both), "page" (policies only: its own page),
+ * "none". One rule for the route redirect, the section and the property tabs, so no gate is widened or lost.
+ */
+export function policiesPlacement(role: string | null | undefined, allows?: Allows): "section" | "page" | "none" {
+  if (!canOpen(role, "/admin/policies", allows)) return "none";
+  return canOpen(role, "/admin/knowledge", allows) ? "section" : "page";
+}
 /** The tabs of a centre for a role, in order (only pages the role sees). */
 export function hubTabs(hub: HubId, role: string | null | undefined, allows?: Allows): NavPage[] {
   // the property centre holds admin pages, and the finance centre one (the owner-only review); every centre lists a page by the same pageListed rule as its menu link
   const pages = (hub === "property" || hub === "finance" ? PAGES.filter((p) => !p.hidden && pageListed(p, role, allows)) : staffNav(role, allows)).filter((p) => p.hub === hub);
-  return HUB_ORDER[hub].map((path) => pages.find((p) => p.path === path)).filter((p): p is NavPage => !!p);
+  const tabs = HUB_ORDER[hub].map((path) => pages.find((p) => p.path === path)).filter((p): p is NavPage => !!p);
+  // the policies live inside «قاعدة المعرفة» for whoever reaches it; a person who reaches only the policies page keeps its own tab
+  return hub === "property" && tabs.some((t) => t.path === "/admin/knowledge") ? tabs.filter((t) => t.path !== "/admin/policies") : tabs;
 }
 /** The staff menu (6.2): pages outside the centres, in table order, and one entry per centre the role has any tab of. */
 export function staffMenu(role: string | null | undefined, allows?: Allows): Array<NavPage & { members?: string[] }> {
@@ -317,4 +327,38 @@ export function orderTopForRole<T extends { path: string; label: string; members
   if (!hub) return top;
   const lead = top.find((t) => t.label === HUBS[hub].label);
   return lead ? [lead, ...top.filter((t) => t !== lead)] : top;
+}
+
+/**
+ * «الضيوف» chips on the existing «وصول اليوم» route (/staff/arrivals, open to all staff, so the host widens nothing): the chips are the existing guest pages, each under its own gate.
+ * A chip shows for a person exactly when the old route opens for them (canOpen), so no gate is widened or lost; the old routes stay.
+ */
+export type GuestChipId = "identity" | "access" | "arrivals" | "payments" | "followups" | "platforms";
+export const GUEST_CHIPS: ReadonlyArray<{ id: GuestChipId; label: string; path: string }> = [
+  { id: "identity", label: "مطابقة الهويات", path: "/staff/identity-verification" },
+  { id: "arrivals", label: "وصول اليوم", path: "/staff/arrivals" },
+  { id: "access", label: "الوصول وتسليم الرمز", path: "/staff/access-approvals" },
+  { id: "payments", label: "المدفوعات", path: "/staff/payments" },
+  { id: "followups", label: "متابعة الإقامات", path: "/staff/followups" },
+  { id: "platforms", label: "منصات", path: "/staff/platforms" },
+];
+export function guestChips(role: string | null | undefined, allows?: Allows) {
+  return GUEST_CHIPS.filter((c) => canOpen(role, c.path, allows));
+}
+
+/**
+ * «المالية» in workspaces (approved by the user at 01:18): the finance tabs grouped by the job, each member keeps its own route and
+ * its own gate (a member shows for a person exactly when pageListed says so; a workspace with no member for them is dropped).
+ * The owner-only review stays its own workspace. «مطابقة المنصات» moved to the guest centre (same page, same gate).
+ */
+export const FINANCE_WORKSPACES: ReadonlyArray<{ id: string; label: string; members: readonly string[] }> = [
+  { id: "collect", label: "التحصيل", members: ["/staff/payments", "/staff/orders"] },
+  { id: "eod", label: "نهاية اليوم", members: ["/staff/day-summary", "/staff/pos-settlement", "/staff/day-close"] },
+  { id: "cash", label: "الصندوق والمصروفات", members: ["/staff/expenses", "/staff/ledger"] },
+  { id: "books", label: "الحسابات والبنك", members: ["/staff/accounts", "/staff/bank"] },
+  { id: "review", label: "المراجعة", members: ["/admin/review"] },
+];
+export function financeWorkspaces(role: string | null | undefined, allows?: Allows) {
+  const tabs = hubTabs("finance", role, allows);
+  return FINANCE_WORKSPACES.map((w) => ({ ...w, tabs: w.members.map((m) => tabs.find((t) => t.path === m)).filter((t): t is NavPage => !!t) })).filter((w) => w.tabs.length > 0);
 }

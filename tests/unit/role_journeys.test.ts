@@ -45,7 +45,7 @@ describe("duplicate admin reservations link", () => {
       expect(groupedMenu(role).top.some((t) => t.path === "/staff/reservations")).toBe(true);
       expect(canOpen(role, "/admin/reservations")).toBe(true);
       // only that link (and the property tabs, which moved into their own centre) left the admin list
-      expect(adminNav(role).flatMap((g) => g.items).length - 1 - hubTabs("property", role).length).toBe(paths(role).length);
+      expect(adminNav(role).flatMap((g) => g.items).filter((i) => i.hub !== "property").length - 1).toBe(paths(role).length);
     });
   }
   it("a person whose staff entry is not listed keeps the admin link (individual mode, admin page only)", () => {
@@ -70,7 +70,9 @@ describe("property data centre (three existing pages as tabs)", () => {
   for (const role of ALL_STAFF) for (const [name, allows] of modes) {
     it(`${role}, ${name}: tabs are exactly the pages listed before, each openable, none new`, () => {
       const tabs = hubTabs("property", role, allows).map((t) => t.path).sort();
-      expect(tabs).toEqual(oldListed(role, allows));
+      const before = oldListed(role, allows);
+      // the only difference from the old list: policies is a section of the knowledge page for whoever lists both
+      expect(tabs).toEqual(before.includes("/admin/knowledge") ? before.filter((p) => p !== "/admin/policies") : before);
       for (const t of tabs) expect(pageAllowed(PAGES.find((p) => p.path === t)!, role, allows)).toBe(true);
       const g = groupedMenu(role, allows);
       const entry = g.top.find((t) => t.label === "بيانات المنشأة");

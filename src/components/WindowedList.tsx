@@ -15,6 +15,9 @@ export function sinceHours(hours: number, now = Date.now()): string {
   return new Date(now - hours * 3600_000).toISOString();
 }
 
+/** the look of a filter chip (one definition, shared with the chips of «الضيوف») */
+export const chipClass = (active: boolean) => `min-h-[44px] rounded-xl px-3 py-2 text-sm font-medium ${active ? "bg-brand-600 text-white" : "bg-ink-100 text-ink-700"}`;
+
 export function ListFilterBar({ value, onChange, openLabel, doneLabel, openCount, doneCount, windowHours }: {
   value: ListFilter; onChange: (v: ListFilter) => void; openLabel: string; doneLabel: string; openCount: number; doneCount: number; windowHours: number;
 }) {
@@ -23,7 +26,7 @@ export function ListFilterBar({ value, onChange, openLabel, doneLabel, openCount
     <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="تصفية القائمة" data-testid="list-filter">
       {items.map(([k, label, n]) => (
         <button key={k} type="button" onClick={() => onChange(k)} aria-pressed={value === k} data-testid={`list-filter-${k}`}
-          className={`min-h-[44px] rounded-xl px-3 py-2 text-sm font-medium ${value === k ? "bg-brand-600 text-white" : "bg-ink-100 text-ink-700"}`}>
+          className={chipClass(value === k)}>
           {label} <span className="tabular-nums" dir="ltr">{n}</span>
         </button>
       ))}

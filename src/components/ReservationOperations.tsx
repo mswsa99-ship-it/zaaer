@@ -507,17 +507,34 @@ function ServiceDialog({ open, reservationId, branchId, onClose, onDone }: { ope
 
 function ExtendDialog({ open, d, onClose, onDone }: { open: boolean; d: ReservationDetail; onClose: () => void; onDone: () => Promise<void> }) {
   const r = d.reservation;
+  const { profile } = useAuth();
+  // 0158 (amendment 1): an extension into a stop-sell night is refused; the owner or a manager may override with a recorded reason
+  const canOverride = profile?.role === "owner" || profile?.role === "manager";
   const [date, setDate] = useState(r.check_out); const [mode, setMode] = useState<"keep_rate" | "reprice">("keep_rate"); const [reason, setReason] = useState("");
-  useEffect(() => { if (open) setDate(r.check_out); }, [open, r.check_out]);
+  const [restrBlocked, setRestrBlocked] = useState(false); const [ovReason, setOvReason] = useState("");
+  const [ovBusy, setOvBusy] = useState(false); const [ovErr, setOvErr] = useState<string | null>(null);
+  useEffect(() => { if (open) { setDate(r.check_out); setRestrBlocked(false); setOvReason(""); setOvErr(null); } }, [open, r.check_out]);
   const delta = Math.round((new Date(date).getTime() - new Date(r.check_out).getTime()) / 86400000);
   return (
     <Modal open={open} title="تغيير تاريخ المغادرة" onClose={onClose}>
-      <ActionForm onSubmit={async () => { await opsApi.amendStay(r.id, date, mode, reason.trim(), r.version); await onDone(); }}>
+      <ActionForm onSubmit={async () => { try { await opsApi.amendStay(r.id, date, mode, reason.trim(), r.version); await onDone(); } catch (e) { if (canOverride && /restriction_stop_sell/.test(String((e as Error)?.message ?? ""))) setRestrBlocked(true); throw e; } }}>
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-3 text-sm"><div><p className="text-xs text-ink-400">المغادرة الحالية</p><p dir="ltr">{r.check_out}</p></div><Field label="المغادرة الجديدة"><input type="date" className="input" dir="ltr" min={r.check_in} value={date} onChange={(e) => setDate(e.target.value)} /></Field></div>
           <Field label="التسعير"><select className="input" value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}><option value="keep_rate">الإبقاء على سعر الليلة المتفق عليه ({sar(r.nightly_rate_halalas)})</option><option value="reprice">إعادة التسعير بالسعر الأساسي الحالي</option></select></Field>
           <ReasonInput value={reason} onChange={setReason} />
           <div className="rounded-xl bg-ink-50 p-3 text-xs text-ink-600">{delta > 0 ? `تمديد ${COUNT.night(delta)}: يُفحص تعارض الوحدة في الفترة المضافة أولًا، ثم يُضاف بند إيجار جديد ويُعاد حساب الإجمالي.` : delta < 0 ? `تقصير ${COUNT.night(-delta)}: تُضاف تسوية سالبة بقيمة الليالي المحذوفة.` : "لا تغيير."}</div>
+          {restrBlocked && canOverride && (
+            <div className="rounded-xl border border-rai-danger p-3" data-testid="extend-restriction-override">
+              <Field label="سبب تجاوز قيد إيقاف البيع (إلزامي، يُسجَّل في سجل الإجراءات)">
+                <input className="input" value={ovReason} maxLength={500} onChange={(e) => setOvReason(e.target.value)} data-testid="extend-override-reason" />
+              </Field>
+              <button type="button" disabled={ovBusy || ovReason.trim().length < 3} className="btn-outline mt-2 w-full border-rai-danger text-rai-danger" data-testid="extend-override-submit"
+                onClick={async () => { setOvBusy(true); setOvErr(null); try { await opsApi.amendStayOverride({ reservation_id: r.id, new_check_out: date, pricing_mode: mode, reason: reason.trim(), expected_version: r.version, restriction_override_reason: ovReason.trim() }); await onDone(); } catch (e) { setOvErr(toArabicError(e)); } finally { setOvBusy(false); } }}>
+                {ovBusy ? <Spinner className="h-4 w-4" /> : null} تمديد مع تجاوز القيد
+              </button>
+              {ovErr && <p className="mt-2 text-sm text-rai-danger" role="alert">{ovErr}</p>}
+            </div>
+          )}
         </div>
         <Submit label="تطبيق" onCancel={onClose} />
       </ActionForm>
@@ -563,6 +580,11 @@ function SwitchDialog({ open, d, onClose, onDone }: { open: boolean; d: Reservat
   const r = d.reservation;
   const today = todayISO();
   const [effective, setEffective] = useState(today > r.check_in ? today : r.check_in); const [room, setRoom] = useState(""); const [reason, setReason] = useState("");
+  // 0158 (amendment 1): a type change into a stop-sell night is refused; the owner or a manager may override with a recorded reason
+  const { profile } = useAuth(); const canOverride = profile?.role === "owner" || profile?.role === "manager";
+  const [restrBlocked, setRestrBlocked] = useState(false); const [ovReason, setOvReason] = useState("");
+  const [ovBusy, setOvBusy] = useState(false); const [ovErr, setOvErr] = useState<string | null>(null);
+  useEffect(() => { if (open) { setRestrBlocked(false); setOvReason(""); setOvErr(null); } }, [open]);
   const [rooms, setRooms] = useState<Array<{ room_id: string; room_number: string; category_id: string; category_name: string; cleanliness: string; status: string }>>([]);
   useEffect(() => { if (!open) return; opsApi.availableRooms(r.branch_id, effective, r.check_out, null, r.id).then((x) => setRooms(x.filter((y) => y.room_id !== r.room_id))).catch(() => setRooms([])); }, [open, effective, r.branch_id, r.check_out, r.id, r.room_id]);
   // B5 (0048): before check-in, a unit of another type re-prices the nights from the effective day (not a stay the platform collected)
@@ -581,7 +603,7 @@ function SwitchDialog({ open, d, onClose, onDone }: { open: boolean; d: Reservat
   }, [open, reprices, chosen, effective, r.id, r.branch_id, r.check_out, r.check_in, r.source_id]);
   return (
     <Modal open={open} title="تبديل الوحدة" onClose={onClose}>
-      <ActionForm onSubmit={async () => { if (!room) throw new Error("ROOM_NOT_FOUND"); await opsApi.switchRoom(r.id, room, effective, reason.trim(), r.version); await onDone(); }}>
+      <ActionForm onSubmit={async () => { if (!room) throw new Error("ROOM_NOT_FOUND"); try { await opsApi.switchRoom(r.id, room, effective, reason.trim(), r.version); await onDone(); } catch (e) { if (canOverride && /restriction_stop_sell/.test(String((e as Error)?.message ?? ""))) setRestrBlocked(true); throw e; } }}>
         <div className="space-y-3">
           <p className="text-sm text-ink-600">الوحدة الحالية: <b>{d.room?.room_number ?? "—"}</b></p>
           {effective >= r.check_out && <Notice kind="warning" testId="switch-outside-period">تاريخ السريان يجب أن يسبق تاريخ المغادرة؛ لا يمكن تبديل الوحدة في آخر يوم، اختر تاريخًا أبكر.</Notice>}
@@ -601,6 +623,18 @@ function SwitchDialog({ open, d, onClose, onDone }: { open: boolean; d: Reservat
             </div>
           )}
           <div className="rounded-xl bg-ink-50 p-3 text-xs text-ink-600">يُغلق تخصيص الوحدة القديمة عند تاريخ السريان ويُفتح تخصيص جديد (التاريخ محفوظ). أثناء الإقامة: تتحول القديمة إلى «تحتاج تنظيفًا» ويتغير رمزها، ويُسلَّم رمز الجديدة خطوةً مستقلة إن كان لها صندوق، أو مفتاحها في الاستقبال، وعند تغيير النوع قبل الوصول يُعاد تسعير الليالي من تاريخ السريان ويظهر الفرق في بنود الحجز.</div>
+          {restrBlocked && canOverride && (
+            <div className="rounded-xl border border-rai-danger p-3" data-testid="switch-restriction-override">
+              <Field label="سبب تجاوز قيد إيقاف البيع (إلزامي، يُسجَّل في سجل الإجراءات)">
+                <input className="input" value={ovReason} maxLength={500} onChange={(e) => setOvReason(e.target.value)} data-testid="switch-override-reason" />
+              </Field>
+              <button type="button" disabled={ovBusy || ovReason.trim().length < 3} className="btn-outline mt-2 w-full border-rai-danger text-rai-danger" data-testid="switch-override-submit"
+                onClick={async () => { setOvBusy(true); setOvErr(null); try { await opsApi.switchRoomOverride({ reservation_id: r.id, room_id: room, effective_date: effective, reason: reason.trim(), expected_version: r.version, restriction_override_reason: ovReason.trim() }); await onDone(); } catch (e) { setOvErr(toArabicError(e)); } finally { setOvBusy(false); } }}>
+                {ovBusy ? <Spinner className="h-4 w-4" /> : null} تبديل مع تجاوز القيد
+              </button>
+              {ovErr && <p className="mt-2 text-sm text-rai-danger" role="alert">{ovErr}</p>}
+            </div>
+          )}
         </div>
         <Submit label="تبديل" onCancel={onClose} />
       </ActionForm>

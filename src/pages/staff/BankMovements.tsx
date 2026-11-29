@@ -11,6 +11,7 @@
 import { useEffect, useState } from "react";
 import { Landmark, RotateCcw } from "lucide-react";
 import { Link } from "react-router-dom";
+import { canOfferBankWrite } from "../../lib/bankAffordances";
 import { bankApi, toArabicError, type BankMovement, type BankMessage, type BankMailSettings, type BankCandidates, type BankConvertAs } from "../../lib/api";
 import { candidateKey, posDays, selectedTotal, suggestTargets, type PosDay } from "../../lib/bankMatch";
 import { supabase } from "../../lib/supabase";
@@ -70,8 +71,9 @@ function Movements({ branch, from, to, unassignedOnly, assignedOnly }: { branch:
   const [assigning, setAssigning] = useState<BankMovement | null>(null);
   const [act, setAct] = useState<{ m: BankMovement; what: "match" | "convert" | "unmatch" } | null>(null);
   const [waitingOnly, setWaitingOnly] = useState(false);
-  const { can } = useAuth();
+  const { can, permissions } = useAuth();
   const owner = can("bank.manage");
+  const canWrite = canOfferBankWrite(owner, permissions.pageAccess);   // assign, match, convert, unmatch are an EDIT (0124, 0160); add-only accounts are not offered them
   const done = () => { setAct(null); setTick((t) => t + 1); };
   useEffect(() => {
     let alive = true; setRows(null); setError(null);
@@ -113,12 +115,12 @@ function Movements({ branch, from, to, unassignedOnly, assignedOnly }: { branch:
                 {r.match && <p className="mt-1 text-xs text-ink-600" data-testid="bank-match">{r.match.kind === "convert" ? "حُوّلت إلى: " : "طوبقت مع: "}{r.match.label}
                   {r.match.difference_halalas ? <> — فرق <span dir="ltr">{sar(r.match.difference_halalas)}</span>{r.match.reason ? ` (${r.match.reason})` : ""}</> : null}</p>}
                 <div className="flex flex-wrap gap-1">
-                  {!r.branch_id && owner && <button type="button" className="btn-ghost mt-1 min-h-[44px] text-xs" onClick={() => setAssigning(r)}>نسبتها لحساب فرع</button>}
-                  {owner && r.branch_id && r.status === "pending" && <>
+                  {!r.branch_id && canWrite && <button type="button" className="btn-ghost mt-1 min-h-[44px] text-xs" onClick={() => setAssigning(r)}>نسبتها لحساب فرع</button>}
+                  {canWrite && r.branch_id && r.status === "pending" && <>
                     <button type="button" className="btn-secondary mt-1 min-h-[44px] text-xs" onClick={() => setAct({ m: r, what: "match" })}>مطابقة</button>
                     <button type="button" className="btn-ghost mt-1 min-h-[44px] text-xs" onClick={() => setAct({ m: r, what: "convert" })}>{r.direction === "out" ? "تحويلها لسند" : "تسجيلها إيرادًا"}</button>
                   </>}
-                  {owner && r.match && !(r.match.kind === "convert" && r.match.type === "expense") && <button type="button" className="btn-ghost mt-1 min-h-[44px] text-xs" onClick={() => setAct({ m: r, what: "unmatch" })}>فك المطابقة</button>}
+                  {canWrite && r.match && !(r.match.kind === "convert" && r.match.type === "expense") && <button type="button" className="btn-ghost mt-1 min-h-[44px] text-xs" onClick={() => setAct({ m: r, what: "unmatch" })}>فك المطابقة</button>}
                 </div>
                 {r.text && <details className="mt-1 text-xs text-ink-500"><summary className="cursor-pointer">نص الرسالة{r.channel === "notification" ? " (إشعار)" : ""}</summary><p className="mt-1 whitespace-pre-line">{r.text}</p></details>}
               </li>
@@ -256,6 +258,8 @@ function AssignForm({ m, onDone, onCancel }: { m: BankMovement; onDone: () => vo
 }
 
 function Messages() {
+  const { can: canCap, permissions: perms } = useAuth();
+  const canWrite = canOfferBankWrite(canCap("bank.manage"), perms.pageAccess);   // reparse is an EDIT (0124)
   const [status, setStatus] = useState<string>("");
   const [rows, setRows] = useState<BankMessage[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -291,7 +295,7 @@ function Messages() {
                 </div>
                 <p className="mt-1 whitespace-pre-line text-sm">{m.text}</p>
                 {m.reason && <p className="mt-1 text-xs text-ink-500">{m.reason}</p>}
-                {(m.status === "unparsed" || m.status === "rejected") && <button type="button" className="btn-ghost mt-1 min-h-[44px] text-xs" onClick={() => reparse(m.id)}><RotateCcw className="h-4 w-4" /> اقرأها من جديد</button>}
+                {canWrite && (m.status === "unparsed" || m.status === "rejected") && <button type="button" className="btn-ghost mt-1 min-h-[44px] text-xs" onClick={() => reparse(m.id)}><RotateCcw className="h-4 w-4" /> اقرأها من جديد</button>}
               </li>
             ))}
           </ul>

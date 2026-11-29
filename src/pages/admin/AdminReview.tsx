@@ -28,6 +28,8 @@ const KIND_AR: Record<string, string> = {
   // 0054 (MONEY-01..06)
   voucher_reversed: "عكس سند يومه مُسوّى", voucher_duplicate_reference: "رقم عملية مكرر", refund_other_method: "استرداد بطريقة أخرى",
   pos_difference: "فرق تسوية الشبكة", platform_payout_difference: "فرق إيداع منصة",
+  // 0158 (tranche 1, amendment 2): a booking a platform confirmed though it breaks a stay restriction — recorded, and the owner reviews it
+  stay_restriction_conflict: "حجز منصة يخالف قيد إقامة",
 };
 type Group = "" | "voucher" | "invoice" | "stay" | "monitor";
 const GROUPS: Array<[Group, string]> = [["", "كل الأنواع"], ["voucher", "السندات والمال"], ["invoice", "الفواتير"], ["stay", "تصحيحات الإقامة"], ["monitor", "المراقبة"]];

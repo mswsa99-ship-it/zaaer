@@ -3,6 +3,7 @@ import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { isDemo } from "./lib/supabase";
 import { LoadingScreen } from "./components/ui";
 import { useAuth } from "./lib/auth";
+import { usePoliciesPlacement } from "./lib/useCanOpenPage";
 import GuestLayout from "./layouts/GuestLayout";
 import StaffLayout from "./layouts/StaffLayout";
 import { RequireRole } from "./components/RequireRole";
@@ -25,7 +26,7 @@ import ResetPassword from "./pages/staff/ResetPassword";
 import GuestReview from "./pages/guest/GuestReview";
 
 const StaffDashboard = lazy(() => import("./pages/staff/StaffDashboard"));
-const Arrivals = lazy(() => import("./pages/staff/Arrivals"));
+const StaffGuests = lazy(() => import("./pages/staff/StaffGuests"));
 const StaffReservations = lazy(() => import("./pages/staff/StaffReservations"));
 const StaffReservationDetail = lazy(() => import("./pages/staff/StaffReservationDetail"));
 const IdentityVerification = lazy(() => import("./pages/staff/IdentityVerification"));
@@ -69,6 +70,11 @@ const AdminOrganization = lazy(() => import("./pages/admin/AdminOrganization"));
 const AdminWhatsapp = lazy(() => import("./pages/admin/AdminWhatsapp"));
 const AdminPaymentProviders = lazy(() => import("./pages/admin/AdminPaymentProviders"));
 const AdminPolicies = lazy(() => import("./pages/admin/AdminPolicies"));
+/** «السياسات» is a section of «قاعدة المعرفة»: whoever can open both goes there; whoever can open only the policies keeps the page. */
+function PoliciesRoute() {
+  const placement = usePoliciesPlacement();
+  return placement === "section" ? <Navigate to="/admin/knowledge?section=policies" replace /> : <AdminPolicies />;
+}
 const AdminKnowledge = lazy(() => import("./pages/admin/AdminKnowledge"));
 const AdminReports = lazy(() => import("./pages/admin/AdminReports"));
 const AdminAuditLogs = lazy(() => import("./pages/admin/AdminAuditLogs"));
@@ -155,7 +161,7 @@ export default function App() {
           <Route path="/staff/dashboard" element={<StaffDashboard />} />
           <Route path="/staff/account" element={<Account />} />
           <Route path="/staff/shortcuts" element={<Shortcuts />} />
-          <Route path="/staff/arrivals" element={<Arrivals />} />
+          <Route path="/staff/arrivals" element={<StaffGuests />} />
           <Route path="/staff/reservations" element={<StaffReservations />} />
           <Route path="/staff/reservations/new" element={<StaffReservationNew />} />
           <Route path="/staff/reservations/:id" element={<StaffReservationDetail />} />
@@ -216,7 +222,7 @@ export default function App() {
           <Route path="/admin/backups" element={<AdminBackup />} />
           <Route path="/admin/data-purge" element={<AdminDataPurge />} />
           <Route path="/admin/payment-providers" element={<AdminPaymentProviders />} />
-          <Route path="/admin/policies" element={<AdminPolicies />} />
+          <Route path="/admin/policies" element={<PoliciesRoute />} />
           <Route path="/admin/knowledge" element={<AdminKnowledge />} />
           <Route path="/admin/reports" element={<AdminReports />} />
           <Route path="/admin/audit-logs" element={<AdminAuditLogs />} />

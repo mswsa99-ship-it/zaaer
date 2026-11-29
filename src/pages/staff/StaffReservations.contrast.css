@@ -58,6 +58,8 @@
 /* Route-scoped shell: never changes a different staff/admin/guest page. */
 .reservations-shell [data-testid="keybox-alert"],
 .reservations-shell .bg-danger-500 { background-color: #8c211b; color: #ffffff; }
+/* The shared theme recolors the alert's children; here the opaque red pairs with white (9:1). */
+.reservations-shell [data-testid="keybox-alert"] * { color: var(--qr-paper); } /* stable white in both themes */
 .reservations-shell [data-testid="keybox-alert"] .bg-danger-600 { background-color: #691711; }
 [data-theme="dark"] .reservations-shell {
   background-color: #091c24;

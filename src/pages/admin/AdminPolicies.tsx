@@ -24,7 +24,7 @@ type Draft = Omit<PolicyRow, "id" | "archived_at" | "archive_reason"> & { id?: s
 const EMPTY: Draft = { topic: "checkin", topic_label: null, title: "", content_ar: "", is_public: true, sort_order: 0 };
 const NO_POLICIES: PolicyRow[] = [];
 
-export default function AdminPolicies() {
+export default function AdminPolicies({ embedded = false }: { embedded?: boolean } = {}) {
   const { profile, can } = useAuth();
   const { branches, allBranches, setBranchId } = useBranch();
   const canEdit = can("policies") && !allBranches; // «جميع الفروع»: read-only; a policy is changed inside one branch
@@ -102,12 +102,17 @@ export default function AdminPolicies() {
 
   return (
     <div>
+      {embedded ? (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-rai-ink-muted">ما يقرؤه النزيل ويُسمح للمساعد الذكي بذكره، لكل فرع</p>
+          {canEdit && <button onClick={() => setDraft({ ...EMPTY, sort_order: live.length + 1 })} className="btn-primary text-sm"><Plus className="h-4 w-4" /> سياسة جديدة</button>}</div>
+      ) : (
       <SectionTitle title="السياسات" subtitle="ما يقرؤه النزيل ويُسمح للمساعد الذكي بذكره، لكل فرع" action={
         <div className="flex flex-wrap items-center gap-2">
           <BranchPicker allowAll />
           {canEdit && <button onClick={() => setDraft({ ...EMPTY, sort_order: live.length + 1 })} className="btn-primary text-sm"><Plus className="h-4 w-4" /> سياسة جديدة</button>}
         </div>
       } />
+      )}
       {(error || (q.error && all.length > 0)) && <div className="mb-4"><ErrorBanner message={(error ?? q.error) as string} /></div>}
       <div className="mb-4 flex items-start gap-2 rounded-xl bg-brand-50 p-4 text-sm text-brand-700">
         <Bot className="mt-0.5 h-4 w-4 shrink-0" />

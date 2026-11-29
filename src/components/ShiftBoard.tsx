@@ -17,18 +17,19 @@ import { nextAction } from "./ReservationCard";
 export interface BoardTile { key: string; label: string; value: ReactNode; note?: string; to: string; tone?: "warning" | "danger" }
 export interface BoardRow { r: ReservationCard; action: "collect" | "arrive" }
 
-export function ShiftBoard({ role, title, subtitle, tiles, rowsTitle, rows }: { role: string; title: string; subtitle: string; tiles: BoardTile[]; rowsTitle: string; rows: BoardRow[] }) {
+const maxRows = 2;
+export function ShiftBoard({ role, title, subtitle, tiles, rowsTitle, rows, compact = false, moreTo }: { role: string; title: string; subtitle: string; tiles: BoardTile[]; rowsTitle: string; rows: BoardRow[]; compact?: boolean; moreTo?: string }) {
   return (
-    <section className="mb-6" data-testid="shift-board" data-role={role} aria-label="بداية اليوم">
-      <h2 className="text-xl font-semibold text-ink-800">{title}</h2>
-      <p className="mb-3 text-sm text-ink-500">{subtitle}</p>
-      <div className="mb-4 flex flex-wrap gap-3" data-testid="shift-tiles">
+    <section className={compact ? "mb-3" : "mb-6"} data-testid="shift-board" data-role={role} aria-label="بداية اليوم">
+      <h2 className={compact ? "text-base font-semibold text-rai-ink" : "text-xl font-semibold text-ink-800"}>{title}</h2>
+      {!compact && <p className="mb-3 text-sm text-ink-500">{subtitle}</p>}
+      <div className={compact ? "mb-2 mt-2 flex flex-wrap gap-2" : "mb-4 flex flex-wrap gap-3"} data-testid="shift-tiles">
         {tiles.map((t) => (
           <Link key={t.key} to={t.to} data-testid={`shift-tile-${t.key}`}
-            className={cn("card flex min-w-[9.5rem] flex-1 flex-col gap-0.5 p-3 hover:shadow-md", t.tone === "warning" && "border-warning-500/40", t.tone === "danger" && "border-danger-500/40")}>
+            className={cn("card flex flex-1 flex-col gap-0.5 hover:shadow-md", compact ? "min-w-[7rem] p-2" : "min-w-[9.5rem] p-3", t.tone === "warning" && "border-warning-500/40", t.tone === "danger" && "border-danger-500/40")}>
             <span className="text-xs text-ink-500">{t.label}</span>
-            <span className="text-2xl font-semibold tabular-nums text-ink-800">{t.value}</span>
-            {t.note && <span className="text-[11px] text-ink-500">{t.note}</span>}
+            <span className={compact ? "text-xl font-semibold tabular-nums text-rai-ink" : "text-2xl font-semibold tabular-nums text-ink-800"}>{t.value}</span>
+            {t.note && !compact && <span className="text-[11px] text-ink-500">{t.note}</span>}
           </Link>
         ))}
       </div>
@@ -38,7 +39,7 @@ export function ShiftBoard({ role, title, subtitle, tiles, rowsTitle, rows }: { 
           <p className="px-4 py-6 text-center text-sm text-ink-500">لا شيء ينتظر الآن</p>
         ) : (
           <ul className="divide-y divide-ink-100">
-            {rows.map(({ r, action }) => {
+            {(compact && maxRows ? rows.slice(0, maxRows) : rows).map(({ r, action }) => {
               // the label says the stay's real next step (the one engine of the cards and the booking page): a row that still waits for a unit or the identity says so, not «سجّل الوصول»
               const step = nextAction(r);
               const ready = step === "تسجيل الوصول";
@@ -56,6 +57,7 @@ export function ShiftBoard({ role, title, subtitle, tiles, rowsTitle, rows }: { 
             })}
           </ul>
         )}
+        {compact && maxRows && rows.length > maxRows && moreTo && <Link to={moreTo} className="flex min-h-[44px] items-center justify-center border-t border-rai-line text-sm font-medium text-rai-action-ink hover:underline" data-testid="shift-rows-more">عرض الكل ({rows.length})</Link>}
       </div>
     </section>
   );

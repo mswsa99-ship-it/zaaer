@@ -23,7 +23,9 @@ test("S02 staff routes render for the owner, and protected routes bounce anonymo
   for (const path of [...STAFF, ...ADMIN]) {
     await go(path);
     await expect(page.locator("main"), path).not.toBeEmpty();
-    await expect(page).toHaveURL(new RegExp(`#${path.replace(/\//g, "\\/")}`));
+    // «السياسات» is a section of «قاعدة المعرفة»: its old route resolves there for the owner (policies_in_knowledge.spec.ts)
+    const landed = path === "/admin/policies" ? "/admin/knowledge" : path;
+    await expect(page).toHaveURL(new RegExp(`#${landed.replace(/\//g, "\\/")}`));
   }
 });
 

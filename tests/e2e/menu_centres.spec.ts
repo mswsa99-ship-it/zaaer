@@ -26,6 +26,11 @@ test("the guest centre opens with tabs and a tab leads to its page", async ({ pa
 test("the finance centre holds the money pages as tabs", async ({ page, loginAs, go }) => {
   await loginAs("owner");
   await go("/staff/payments");
-  const tabs = page.getByTestId("hub-tabs");
-  for (const name of ["المدفوعات", "المصروفات", "دفتر الحركة", "الحسابات", "تسوية الشبكة"]) await expect(tabs.getByRole("link", { name })).toBeVisible();
+  // finance in workspaces: each page is a sub-tab of its workspace (the active one shows its pages)
+  const spaces = page.getByTestId("finance-workspaces");
+  await expect(spaces.getByRole("link", { name: "التحصيل" })).toBeVisible();
+  for (const [space, name] of [["collect", "المدفوعات"], ["cash", "المصروفات"], ["cash", "دفتر الحركة"], ["books", "الحسابات"], ["eod", "تسوية الشبكة"]] as const) {
+    await page.getByTestId(`finance-space-${space}`).click();
+    await expect(page.getByTestId("finance-subtabs").getByRole("link", { name: new RegExp(name) })).toBeVisible();
+  }
 });

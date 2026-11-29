@@ -1,13 +1,15 @@
 /**
  * قاعدة المعرفة — what the reception assistant is allowed to say.
- * Three sources, one page: (1) Q&A entries managed here, (2) the fixed policy topics (/admin/policies),
+ * Three sources, one page: (1) Q&A entries managed here, (2) the fixed policy topics (a section here; /admin/policies leads to it),
  * (3) branch settings (times/address/phone — /admin/branches). Questions the assistant could not
  * answer land in the "بلا إجابة" tab; answering one from there creates the entry and closes it.
  */
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import AdminPolicies from "./AdminPolicies";
 import { toArabicError } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
+import { usePoliciesPlacement } from "../../lib/useCanOpenPage";
 import { useBranchQuery } from "../../lib/useBranchQuery";
 import { knowledgeApi, suggestKeywords, KNOWLEDGE_CATEGORY_LABELS, type KnowledgeRow, type UnansweredRow, type KnowledgeDraft, type KnowledgeCategory } from "../../lib/knowledgeApi";
 import { SectionTitle, Card, LoadingScreen, Badge, Spinner, ErrorBanner, EmptyState, LoadErrorCard } from "../../components/ui";
@@ -18,9 +20,9 @@ import { formatDateTime, COUNT } from "../../lib/utils";
 import { inheritanceApi, type KnowledgePreview, type KnowledgeEdit } from "../../lib/inheritance";
 import { InheritancePreviewDialog } from "../../components/InheritancePreviewDialog";
 import { knowledgePlanRows, hiddenBranchesNote, classifyError, type PlanRow } from "../../lib/inheritanceView";
-import { BookOpen, Plus, Pencil, Search, MessageCircleQuestion, Archive, RotateCcw, FileText, Building2, Globe, Lock, Sparkles } from "lucide-react";
+import { BookOpen, Plus, Pencil, Search, MessageCircleQuestion, Archive, RotateCcw, Building2, Globe, Lock, Sparkles } from "lucide-react";
 
-type Tab = "entries" | "unanswered";
+type Tab = "entries" | "unanswered" | "policies";
 interface KbData { rows: KnowledgeRow[]; open: UnansweredRow[] }
 const NO_KB: KbData = { rows: [], open: [] };
 
@@ -33,7 +35,11 @@ export default function AdminKnowledge() {
   const canEdit = can("knowledge") && !allBranches; // «جميع الفروع»: read-only; an answer is changed inside one branch
   const canOrgWide = ["owner", "manager"].includes(role);
 
-  const [tab, setTab] = useState<Tab>("entries");
+  const [sp] = useSearchParams();
+  const seesPolicies = usePoliciesPlacement() === "section"; // the section shows to whoever could open the old page; no gate widened
+  // «السياسات» is a section of this page (it was a page of its own): /admin/policies leads here with ?section=policies
+  const [tab, setTab] = useState<Tab>(sp.get("section") === "policies" && seesPolicies ? "policies" : "entries");
+  const tabOn = (t: Tab) => (tab === t ? "bg-white font-medium text-ink-800 shadow-sm" : "text-ink-500");
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [showArchived, setShowArchived] = useState(false);
@@ -122,23 +128,22 @@ export default function AdminKnowledge() {
   return (
     <div>
       <SectionTitle title="قاعدة المعرفة" subtitle="كل ما يحق للمساعد قوله للنزلاء — من هذه السجلات فقط، ولا يخترع شيئًا" action={
-        <div className="flex items-center gap-2"><BranchPicker allowAll />{canEdit && <button onClick={() => startNew()} className="btn-primary text-sm"><Plus className="h-4 w-4" /> سؤال وجواب</button>}</div>} />
+        <div className="flex items-center gap-2"><BranchPicker allowAll />{canEdit && tab !== "policies" && <button onClick={() => startNew()} className="btn-primary text-sm"><Plus className="h-4 w-4" /> سؤال وجواب</button>}</div>} />
 
-      {/* the three sources, in one line */}
-      <div className="mb-4 grid gap-2 sm:grid-cols-3">
-        <div className="card flex items-center gap-3 p-3"><BookOpen className="h-5 w-5 text-brand-600" /><div><p className="text-sm font-semibold text-ink-800">الأسئلة والأجوبة</p><p className="text-[11px] text-ink-400">{COUNT.answer(rows.filter((r) => !r.archived_at).length)} فعّالة · {COUNT.question(open.length)} بلا إجابة</p></div></div>
-        <Link to="/admin/policies" className="card flex items-center gap-3 p-3 hover:bg-ink-50"><FileText className="h-5 w-5 text-brand-600" /><div><p className="text-sm font-semibold text-ink-800">السياسات الأساسية</p><p className="text-[11px] text-ink-400">الإلغاء، الإنترنت، المواقف، الأطفال، شروط الإقامة ↗</p></div></Link>
-        <Link to="/admin/branches" className="card flex items-center gap-3 p-3 hover:bg-ink-50"><Building2 className="h-5 w-5 text-brand-600" /><div><p className="text-sm font-semibold text-ink-800">بيانات الفرع</p><p className="text-[11px] text-ink-400">مواعيد الوصول والمغادرة، العنوان، الهاتف ↗</p></div></Link>
+      {/* answers and policies are the tabs below; the branch data stays on its own page */}
+      <div className="mb-4">
+        <Link to="/admin/branches" className="card flex sm:max-w-sm items-center gap-3 p-3 hover:bg-ink-50"><Building2 className="h-5 w-5 text-brand-600" /><div><p className="text-sm font-semibold text-ink-800">بيانات الفرع</p><p className="text-[11px] text-ink-400">مواعيد الوصول والمغادرة، العنوان، الهاتف ↗</p></div></Link>
       </div>
 
-      {allBranches && <div className="mb-3 rounded-xl border-2 border-dashed px-3 py-2 text-sm" role="note" data-testid="kb-readonly-note"><b>عرض جميع الفروع للقراءة فقط.</b> لتعديل إجابة خاصة بفرع اضغط «فتح الفرع للتعديل». الإجابات المعلّمة «كل الفروع» تُعدَّل من أي فرع.</div>}
-      {originsError && !q.error && <div className="mb-4 rounded-xl bg-rai-warning-tint p-3 text-sm text-rai-warning" role="alert" data-testid="origins-error">تعذّر تحميل حالة وراثة الإجابات من الفندق: {originsError}. الإجابات أدناه قابلة للتعديل كالمعتاد، لكن علامة «مخصص» غير ظاهرة.</div>}
+      {allBranches && tab !== "policies" && <div className="mb-3 rounded-xl border-2 border-dashed px-3 py-2 text-sm" role="note" data-testid="kb-readonly-note"><b>عرض جميع الفروع للقراءة فقط.</b> لتعديل إجابة خاصة بفرع اضغط «فتح الفرع للتعديل». الإجابات المعلّمة «كل الفروع» تُعدَّل من أي فرع.</div>}
+      {originsError && !q.error && tab !== "policies" && <div className="mb-4 rounded-xl bg-rai-warning-tint p-3 text-sm text-rai-warning" role="alert" data-testid="origins-error">تعذّر تحميل حالة وراثة الإجابات من الفندق: {originsError}. الإجابات أدناه قابلة للتعديل كالمعتاد، لكن علامة «مخصص» غير ظاهرة.</div>}
       {(error || (q.error && rows.length + open.length > 0)) && <div className="mb-4"><ErrorBanner message={(error ?? q.error) as string} /></div>}
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <div className="flex gap-1 rounded-xl bg-ink-50 p-1 text-sm">
-          <button onClick={() => setTab("entries")} className={`rounded-lg px-4 py-1.5 ${tab === "entries" ? "bg-white font-medium text-ink-800 shadow-sm" : "text-ink-500"}`}>الأسئلة والأجوبة</button>
-          <button onClick={() => setTab("unanswered")} className={`flex items-center gap-1.5 rounded-lg px-4 py-1.5 ${tab === "unanswered" ? "bg-white font-medium text-ink-800 shadow-sm" : "text-ink-500"}`}>بلا إجابة {open.length > 0 && <span className="rounded-full bg-warning-500/15 px-1.5 text-[11px] font-semibold text-warning-700">{open.length}</span>}</button>
+          <button onClick={() => setTab("entries")} className={`rounded-lg px-4 py-1.5 ${tabOn("entries")}`}>الأسئلة والأجوبة</button>
+          <button onClick={() => setTab("unanswered")} className={`flex items-center gap-1.5 rounded-lg px-4 py-1.5 ${tabOn("unanswered")}`}>بلا إجابة {open.length > 0 && <span className="rounded-full bg-warning-500/15 px-1.5 text-[11px] font-semibold text-warning-700">{open.length}</span>}</button>
+          {seesPolicies && <button onClick={() => setTab("policies")} className={`rounded-lg px-4 py-1.5 ${tabOn("policies")}`} data-testid="kb-tab-policies">السياسات</button>}
         </div>
         {tab === "entries" && <>
           <div className="relative"><Search className="pointer-events-none absolute right-3 top-2.5 h-4 w-4 text-ink-400" /><input value={search} onChange={(e) => setSearch(e.target.value)} className="input w-64 pr-9" aria-label="بحث في قاعدة المعرفة" placeholder="ابحث في الأسئلة أو الكلمات المفتاحية…" /></div>
@@ -205,6 +210,8 @@ export default function AdminKnowledge() {
           ))}
         </div>
       ))}
+
+      {tab === "policies" && seesPolicies && <AdminPolicies embedded />}
 
       {/* ---------- entry editor ---------- */}
       <Modal open={!!draft} title={draft?.id ? "تعديل إجابة" : "سؤال وجواب جديد"} onClose={() => setDraft(null)} wide>

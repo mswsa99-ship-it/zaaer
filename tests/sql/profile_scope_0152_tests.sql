@@ -67,13 +67,17 @@ exception when others then perform t_record('PB91 unexpected error', false, sqle
 reset role;
 select t_login('a0000000-0000-0000-0000-000000000001', 'owner@test.local');
 set role authenticated;
-do $$ declare bha uuid := '00000000-0000-0000-0000-000000000010'; r jsonb; begin
+do $$ declare bha uuid := '00000000-0000-0000-0000-000000000010'; r jsonb; r3 jsonb; begin
+  -- 0159 (user, 2026-11-27 12:06 and 2026-11-28 23:56): a typed phone is never a key and phones may repeat. The owner links the existing profile only by explicit id.
   r := fn_staff_create_reservation(jsonb_build_object('branch_id', bha, 'category_id', t_id('catha'), 'check_in', (t_today(bha) + 40)::text, 'check_out', (t_today(bha) + 41)::text,
+      'guest_profile_id', t_id('ob_profile'), 'guest_name', 'سلمان النطاق', 'source_id', '00000000-0000-0000-0000-000000000021'));
+  r3 := fn_staff_create_reservation(jsonb_build_object('branch_id', bha, 'category_id', t_id('catha'), 'check_in', (t_today(bha) + 60)::text, 'check_out', (t_today(bha) + 61)::text,
       'guest_phone', '0551000161', 'guest_name', 'كريم النطاق', 'source_id', '00000000-0000-0000-0000-000000000021'));
   begin perform fn_staff_create_reservation(jsonb_build_object('branch_id', bha, 'category_id', t_id('catha'), 'check_in', (t_today(bha) + 50)::text, 'check_out', (t_today(bha) + 51)::text,
       'guest_profile_id', t_id('ob_profile'), 'guest_name', 'صالح النطاق', 'source_id', '00000000-0000-0000-0000-000000000021')); perform t_record('PB07 the owner can still pick any profile by id', true, null);
   exception when others then perform t_record('PB07 the owner can still pick any profile by id', false, sqlerrm); end;
-  perform t_record('PB05 the owner (sees every branch) still links the phone to the existing profile', (r->>'guest_profile_id')::uuid = t_id('ob_profile'), r->>'guest_profile_id');
+  perform t_record('PB05 the owner (sees every branch) links the existing profile by explicit id', (r->>'guest_profile_id')::uuid = t_id('ob_profile'), r->>'guest_profile_id');
+  perform t_record('PB05b a repeated phone alone never links: the owner too gets a NEW profile, nothing merged', (r3->>'guest_profile_id')::uuid <> t_id('ob_profile') and (select count(*) from guest_profiles where phone = '0551000161') >= 2, r3->>'guest_profile_id');
 exception when others then perform t_record('PB92 owner unexpected error', false, sqlerrm); end $$;
 reset role;
 select t_login('a0000000-0000-0000-0000-000000000001', 'owner@test.local');

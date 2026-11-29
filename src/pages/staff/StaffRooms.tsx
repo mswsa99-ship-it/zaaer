@@ -2,8 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { DoorClosed, KeyRound, Wrench, Sparkles, CalendarClock, CalendarRange, LayoutGrid, ChevronRight, ChevronLeft, BellRing } from "lucide-react";
 import { supabase } from "../../lib/supabase";
-import { opsApi, listsApi, type UnitCard, type DailySummary, type ReservationCalendar, type CalendarSegment } from "../../lib/api";
+import { opsApi, listsApi, ratesApi, type UnitCard, type DailySummary, type ReservationCalendar, type CalendarSegment, type RateRestriction } from "../../lib/api";
 import { SectionTitle, LoadingScreen, Card, EmptyState, Badge, LoadErrorCard, ErrorBanner, DataState } from "../../components/ui";
+import StaffDashboard from "./StaffDashboard";
 import { useBranchQuery } from "../../lib/useBranchQuery";
 import { useBranch } from "../../lib/branch";
 import { mergeDailySummary } from "../../lib/allBranches";
@@ -111,21 +112,9 @@ export default function StaffRooms() {
     <div>
       <SectionTitle title={view === "calendar" ? "تقويم الحجوزات" : "لوحة الوحدات"} subtitle={summary ? (view === "calendar" ? `الإشغال ${summary.occupancy_pct}% — مؤجرة ${u?.occupied} من ${u?.active} فعالة · جاهزة ${u?.ready} · تحتاج تنظيفًا ${u?.dirty} · صيانة ${u?.maintenance} · آخر تحديث ${formatDateTime(summary.generated_at)}` : `آخر تحديث ${formatDateTime(summary.generated_at)}`) : ""} action={<div className="flex flex-wrap items-center gap-2">{tabs}<BranchPicker allowAll /></div>} />
       {board.error && <div className="mb-4"><ErrorBanner message={board.error} /></div>}
-      {view === "board" && now.length > 0 && (
-        <section aria-label="ينتظرك الآن" className="mb-4 flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-warning-500/30 bg-warning-50 px-4 py-3" data-testid="units-now">
-          <div className="min-w-0">
-            <p className="flex items-center gap-1.5 font-semibold text-warning-700"><BellRing className="h-4 w-4" aria-hidden="true" /> ينتظرك الآن</p>
-            <ul className="mt-1 space-y-0.5 text-sm text-ink-800">
-              {now.slice(0, 4).map((n) => <li key={n.key}>{n.to ? <Link to={n.to} className="inline-flex min-h-[44px] items-center hover:underline">{n.text}</Link> : n.text}</li>)}
-            </ul>
-            {now.length > 4 && <p className="mt-1 text-xs text-ink-500">و{now.length - 4 === 1 ? "أمر آخر" : `${now.length - 4} أمور أخرى`}</p>}
-          </div>
-          <button type="button" className="btn-primary text-sm" onClick={() => setFilter("attention")}>عرض ما يحتاج انتباهًا</button>
-        </section>
-      )}
       {view === "board" && summary && u && (
         // B12 (note 13): the occupancy strip — the figures in large type; a figure filters the units it counts
-        <div className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-3" data-testid="occupancy-strip">
+        <div className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))] gap-2 sm:gap-3" data-testid="occupancy-strip">
           {([
             ["all", "الإشغال", `${summary.occupancy_pct}%`, `${u.occupied} من ${u.active} فعالة`, "text-ink-900"],
             ["occupied", "مؤجرة", String(u.occupied), "وحدة مشغولة الآن", "text-brand-700"],
@@ -137,12 +126,25 @@ export default function StaffRooms() {
               className={`flex min-h-[44px] flex-col items-start gap-1 rounded-2xl border bg-white p-3 text-right shadow-sm transition hover:border-brand-500 ${filter === k ? "border-brand-500 ring-2 ring-brand-100" : "border-ink-100"}`}
               data-testid={`strip-${i === 0 ? "occupancy" : k}`}>
               <span className="text-[13px] font-medium text-ink-500">{label}</span>
-              <span className={`text-3xl font-bold leading-10 tabular-nums ${tone}`} dir="ltr">{value}</span>
-              <span className="text-xs text-ink-500">{hint}</span>
+              <span className={`text-2xl font-bold leading-8 tabular-nums sm:text-3xl sm:leading-10 ${tone}`} dir="ltr">{value}</span>
+              <span className="hidden text-xs text-ink-500 sm:block">{hint}</span>
             </button>
           ))}
         </div>
       )}
+      {view === "board" && now.length > 0 && (
+        <section aria-label="ينتظرك الآن" className="mb-3 flex flex-wrap items-start justify-between gap-2 rounded-2xl border border-warning-500/30 bg-warning-50 px-3 py-2" data-testid="units-now">
+          <div className="min-w-0">
+            <p className="flex items-center gap-1.5 font-semibold text-warning-700"><BellRing className="h-4 w-4" aria-hidden="true" /> ينتظرك الآن</p>
+            <ul className="mt-1 space-y-0.5 text-sm text-ink-800">
+              {now.slice(0, 2).map((n) => <li key={n.key}>{n.to ? <Link to={n.to} className="inline-flex min-h-[44px] items-center hover:underline">{n.text}</Link> : n.text}</li>)}
+            </ul>
+            {now.length > 2 && <p className="mt-1 text-xs text-ink-500">و{now.length - 2 === 1 ? "أمر آخر" : `${now.length - 2} أمور أخرى`}</p>}
+          </div>
+          <button type="button" className="btn-primary min-h-[44px] text-sm" onClick={() => setFilter("attention")}>عرض ما يحتاج انتباهًا</button>
+        </section>
+      )}
+      {view === "board" && <StaffDashboard embedded summary={summary} />}
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <input className="input w-32" placeholder="رقم الوحدة" value={q} onChange={(e) => setQ(e.target.value)} aria-label="رقم الوحدة" />
         <select className="input w-auto py-1.5 text-sm" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="نوع الوحدة" data-testid="filter-category"><option value="">كل الأنواع</option>{categories.map((c) => <option key={c} value={c}>{c}</option>)}</select>
@@ -197,6 +199,8 @@ const SEG_COLORS: Record<string, string> = {
 const WEEKDAYS = ["أحد", "اثنين", "ثلاثاء", "أربعاء", "خميس", "جمعة", "سبت"];
 const dayDiff = (a: string, b: string) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86400000);
 const NO_CAL: ReservationCalendar | null = null;
+/** 0158: the title of a restriction mark on the reservation calendar */
+const restrMarkText = (r: RateRestriction) => [r.min_stay != null ? `أقل إقامة ${r.min_stay === 2 ? "ليلتان" : `${r.min_stay} ليالٍ`} عند الوصول` : "", r.closed_to_arrival ? "الوصول مغلق" : "", r.stop_sell ? "إيقاف بيع" : ""].filter(Boolean).join("، ");
 
 /** «تقويم الحجوزات» (decision 14, 10.2): the units of the branch against the days — each stay a bar from arrival to departure. */
 function CalendarView({ roomFilter }: { roomFilter: (roomId: string) => boolean }) {
@@ -209,6 +213,16 @@ function CalendarView({ roomFilter }: { roomFilter: (roomId: string) => boolean 
   const data = cal.data;
   const days = useMemo(() => Array.from({ length: span }, (_, i) => addDaysISO(from, i)), [from, span]);
   const today = data?.today ?? todayISO();
+  // 0158: read-only marks of the unit type's stay restrictions on the affected nights. The restrictions read is the
+  // owner's/manager's; for other roles (or a server without the function) the marks stay absent — no error, no controls.
+  const restr = useBranchQuery<{ byKey: Map<string, RateRestriction> } | null>(async (b) => {
+    // a unit carries its own type id, and type ids are unique across branches: the stacked all-branches view is
+    // keyed the same way as one branch, each branch read only through its own authorised restrictions function
+    const rr = await ratesApi.restrictions(b, from, to).catch(() => null);
+    if (!rr) return null;
+    const byKey = new Map<string, RateRestriction>(); for (const x of rr.rows) byKey.set(`${x.category_id}|${x.night}`, x);
+    return { byKey };
+  }, [from, to, allMode], null, { merge: (parts) => { const ok = parts.filter((p): p is { byKey: Map<string, RateRestriction> } => !!p); if (!ok.length) return null; const byKey = new Map<string, RateRestriction>(); for (const p of ok) for (const [k, v] of p.byKey) byKey.set(k, v); return { byKey }; } });
   const byRoom = useMemo(() => { const m = new Map<string, CalendarSegment[]>(); for (const s of data?.segments ?? []) { if (!m.has(s.room_id)) m.set(s.room_id, []); m.get(s.room_id)!.push(s); } return m; }, [data]);
   const units = (data?.units ?? []).filter((u) => roomFilter(u.room_id));
   const colW = 40;
@@ -223,6 +237,11 @@ function CalendarView({ roomFilter }: { roomFilter: (roomId: string) => boolean 
         {([14, 30] as const).map((n) => <button key={n} type="button" onClick={() => setSpan(n)} className={`rounded-lg px-3 py-1 text-xs font-medium ${span === n ? "bg-brand-600 text-white" : "bg-ink-100 text-ink-600"}`}>{n} يومًا</button>)}
         <span className="mr-auto flex flex-wrap items-center gap-2 text-[12px] text-ink-500">
           {Object.entries({ confirmed: "مؤكد", pending_verification: "بانتظار التحقق", checked_in: "مقيم", checked_out: "غادر", closed: "مغلق" }).map(([k, v]) => <span key={k} className="flex items-center gap-1"><span className={`inline-block h-3 w-3 rounded ${SEG_COLORS[k]}`} /> {v}</span>)}
+          {(restr.data?.byKey.size ?? 0) > 0 && <span className="flex flex-wrap items-center gap-2" data-testid="restr-legend">
+            <span className="flex items-center gap-1"><span className="inline-block h-3 w-3 rounded bg-rai-danger-tint text-center text-[9px] font-bold leading-3 text-rai-danger" aria-hidden="true">✕</span> إيقاف بيع</span>
+            <span className="flex items-center gap-1"><span className="inline-block h-3 w-3 rounded bg-rai-warning-tint text-center text-[9px] font-bold leading-3 text-rai-warning" aria-hidden="true">✕</span> الوصول مغلق</span>
+            <span className="flex items-center gap-1"><span className="text-[10px] font-bold tabular-nums text-rai-sky" aria-hidden="true">2+</span> أقل مدة إقامة</span>
+          </span>}
         </span>
       </div>
       <DataState loading={cal.loading} error={cal.error} empty={!!data && units.length === 0} onRetry={cal.reload} emptyIcon={<DoorClosed className="h-10 w-10" />} emptyTitle="لا وحدات مطابقة">
@@ -241,7 +260,18 @@ function CalendarView({ roomFilter }: { roomFilter: (roomId: string) => boolean 
                     <Badge className={`${CLEANLINESS_COLORS[unit.cleanliness] ?? "bg-ink-100"} px-1.5 py-0 text-[12px]`}>{CLEANLINESS_LABELS[unit.cleanliness] ?? unit.cleanliness}</Badge>
                   </div>
                   <div className="relative col-span-full col-start-2 grid" style={{ gridTemplateColumns: `repeat(${span}, ${colW}px)`, gridColumn: `2 / span ${span}` }}>
-                    {days.map((d) => <div key={d} className={`border-l border-ink-50 ${d === today ? "bg-brand-50/60" : ""}`} style={{ gridRow: 1 }} />)}
+                    {days.map((d, di) => {
+                      const catId = unit.category_id ?? undefined;
+                      const mark = catId ? restr.data?.byKey.get(`${catId}|${d}`) : undefined;
+                      return (
+                        <div key={d} title={mark ? restrMarkText(mark) : undefined} data-testid={mark ? "restr-mark" : undefined} data-night={mark ? d : undefined}
+                          className={`relative border-l border-ink-50 ${mark?.stop_sell ? "bg-rai-danger-tint" : mark?.closed_to_arrival ? "bg-rai-warning-tint" : d === today ? "bg-brand-50/60" : ""}`} style={{ gridRow: 1, gridColumn: di + 1 }}>
+                          {mark?.min_stay != null && <span className="absolute bottom-0 left-0.5 text-[9px] font-bold tabular-nums text-rai-sky">{mark.min_stay}+</span>}
+                          {mark?.stop_sell && <span className="absolute right-0.5 top-0 text-[9px] font-bold text-rai-danger" aria-hidden="true">✕</span>}
+                          {mark?.closed_to_arrival && !mark?.stop_sell && <span className="absolute right-0.5 top-0 text-[9px] font-bold text-rai-warning" aria-hidden="true">✕</span>}
+                        </div>
+                      );
+                    })}
                     {segs.map((s) => {
                       // 0053 (FRONT-01): a resident past their departure still holds the unit — the bar runs to tonight
                       const until = s.status === "checked_in" && s.to_date <= today ? addDaysISO(today, 1) : s.to_date;
@@ -250,7 +280,7 @@ function CalendarView({ roomFilter }: { roomFilter: (roomId: string) => boolean 
                       const title = `${s.internal_ref} · ${s.guest ?? "—"} · ${RESERVATION_STATUS_LABELS[s.status as ReservationStatus] ?? s.status}${s.payment_status ? ` · ${PAYMENT_STATUS_LABELS[s.payment_status as keyof typeof PAYMENT_STATUS_LABELS] ?? s.payment_status}` : ""}${s.balance_due_halalas ? ` · متبقٍ ${formatCurrency(s.balance_due_halalas / 100)}` : ""}`;
                       return (
                         <Link key={s.reservation_id + s.from_date} to={`/staff/reservations/${s.reservation_id}`} title={title} data-testid="calendar-segment" data-ref={s.internal_ref}
-                          className={`my-1.5 flex items-center gap-1 overflow-hidden whitespace-nowrap px-1.5 text-[12px] leading-7 ${SEG_COLORS[s.status] ?? "bg-ink-300"} ${s.starts_before ? "rounded-l-md" : "rounded-r-md"} ${s.ends_after ? "rounded-r-none" : "rounded-l-md"} ${s.starts_before ? "rounded-r-none" : ""}`}
+                          className={`relative z-[1] my-1.5 flex items-center gap-1 overflow-hidden whitespace-nowrap px-1.5 text-[12px] leading-7 ${SEG_COLORS[s.status] ?? "bg-ink-300"} ${s.starts_before ? "rounded-l-md" : "rounded-r-md"} ${s.ends_after ? "rounded-r-none" : "rounded-l-md"} ${s.starts_before ? "rounded-r-none" : ""}`}
                           style={{ gridColumn: `${start + 1} / ${end + 1}`, gridRow: 1 }}>
                           <span className="truncate">{s.guest ?? s.internal_ref}</span>
                           {s.balance_due_halalas ? <span className="text-[12px] opacity-90">· متبقٍ</span> : null}
@@ -264,7 +294,7 @@ function CalendarView({ roomFilter }: { roomFilter: (roomId: string) => boolean 
           </div>
         </div>
       </DataState>
-      <p className="mt-2 text-[12px] text-ink-400">كل شريط إقامة من يوم الوصول إلى يوم المغادرة (ليلة المغادرة خالية). الملغاة وعدم الحضور لا تظهر. انقر الشريط لفتح الحجز.</p>
+      <p className="mt-2 text-[12px] text-ink-400">كل شريط إقامة من يوم الوصول إلى يوم المغادرة (ليلة المغادرة خالية). الملغاة وعدم الحضور لا تظهر. انقر الشريط لفتح الحجز.{restr.data ? " خلفية حمراء: إيقاف بيع لليلة؛ صفراء: الوصول مغلق؛ ‏N+‏ أقل مدة إقامة عند الوصول." : ""}</p>
     </div>
   );
 }

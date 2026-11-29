@@ -5,14 +5,19 @@
  * price and shows it in grey. Past nights are for reading only. Prices are set on a cell, on selected cells, or on a
  * group (from–to × types × weekdays); nothing goes under the type's minimum; the owner or a manager edits, and every
  * edit is recorded with what it replaced. A price change never touches a stay already booked (its nights are fixed).
+ *
+ * 0158 (tranche 1): a «الأسعار / القيود» mode switch over the same grid. «القيود» are the stay rules of a night for a
+ * unit type: a minimum stay on arrival (٢+), closed to arrival (✕ وصول) and stop sell (✕ بيع). They are set and cleared
+ * on selected cells or a group exactly like prices, never on a past night, and they never touch a stay already booked.
+ * When the server has no restrictions function yet (migration 0158 not applied) the switch and the controls stay hidden.
  */
 import { useMemo, useState } from "react";
 import { CalendarRange, ChevronRight, ChevronLeft, Layers, X } from "lucide-react";
 import { useBranchQuery } from "../../lib/useBranchQuery";
 import { useBranch } from "../../lib/branch";
-import { ratesApi, toArabicError, type RateCalendar, type RateCategory } from "../../lib/api";
+import { ratesApi, toArabicError, type RateCalendar, type RateCategory, type RateRestriction } from "../../lib/api";
 import { SectionTitle, LoadingScreen, Card, ErrorBanner, LoadErrorCard, EmptyState, Badge } from "../../components/ui";
-import { Modal, Field, ActionForm, Submit, MoneyInput } from "../../components/forms";
+import { Modal, Field, ActionForm, Submit, MoneyInput, NumberInput } from "../../components/forms";
 import { BranchPicker } from "../../components/BranchPicker";
 import { formatCurrency, todayISO, addDaysISO } from "../../lib/utils";
 
@@ -22,14 +27,23 @@ const dow = (night: string) => new Date(`${night}T00:00:00Z`).getUTCDay();
 const sar = (h: number | null | undefined) => (h == null ? "—" : formatCurrency(h / 100));
 /** A cell's price without the currency: 250 or 250.50 */
 const short = (h: number) => (h % 100 === 0 ? String(h / 100) : (h / 100).toFixed(2));
-type Row = "price" | "platform";
+type Row = "price" | "platform" | "restr";
 type Cell = { category_id: string; night: string; row: Row };
 const keyOf = (c: Cell) => `${c.category_id}|${c.night}|${c.row}`;
 const NO_DATA: RateCalendar = { today: todayISO(), from: todayISO(), to: todayISO(), categories: [] };
+/** The Arabic of a restriction, for a cell's accessible name (0158) */
+function restrText(r: RateRestriction): string {
+  const parts: string[] = [];
+  if (r.min_stay != null) parts.push(`أقل إقامة ${r.min_stay === 2 ? "ليلتان" : `${r.min_stay} ليالٍ`}`);
+  if (r.closed_to_arrival) parts.push("الوصول مغلق");
+  if (r.stop_sell) parts.push("إيقاف بيع");
+  return parts.length ? parts.join("، ") : "بلا قيود";
+}
 
 export default function AdminRates() {
   const [start, setStart] = useState(todayISO());
   const [tick, setTick] = useState(0);
+  const [mode, setMode] = useState<"rates" | "restr">("rates");
   const [picked, setPicked] = useState<Map<string, Cell>>(new Map());
   const [anchor, setAnchor] = useState<Cell | null>(null);
   const [editing, setEditing] = useState(false);
@@ -46,6 +60,14 @@ export default function AdminRates() {
   const cal = q.data; const branchId = q.branchId;
   const branchName = (id?: string) => branches.find((b) => b.id === id)?.name_ar ?? "";
   const nights = useMemo(() => cal.categories[0]?.days.map((d) => d.night) ?? Array.from({ length: WINDOW }, (_, i) => addDaysISO(start, i)), [cal, start]);
+
+  // 0158: the restrictions of the same window; null (function missing on this server) hides the mode switch — no error shown
+  const restrQ = useBranchQuery<{ rows: RateRestriction[] } | null>(
+    (b) => ratesApi.restrictions(b, start, addDaysISO(start, WINDOW - 1)).catch(() => null),
+    [start, tick], null,
+    { merge: (parts) => { const ok = parts.filter((p): p is { rows: RateRestriction[] } => !!p); return ok.length ? { rows: ok.flatMap((p) => p.rows) } : null; } });
+  const restrMap = useMemo(() => { const m = new Map<string, RateRestriction>(); for (const r of restrQ.data?.rows ?? []) m.set(`${r.category_id}|${r.night}`, r); return m; }, [restrQ.data]);
+  const restrOn = restrQ.data !== null;
 
   if (q.loading && !cal.categories.length) return <LoadingScreen />;
   const isPast = (night: string) => night < cal.today;
@@ -67,7 +89,13 @@ export default function AdminRates() {
 
   return (
     <div>
-      <SectionTitle title="تقويم الأسعار" subtitle="الأنواع في صفوف والليالي في أعمدة. الرمادي سعر النوع الأساسي (لا سعر في التقويم). تعديل الأسعار لا يمس حجزًا قائمًا." action={<BranchPicker allowAll />} />
+      <SectionTitle title="تقويم الأسعار" subtitle={mode === "restr" ? "قيود الإقامة لكل نوع وليلة: أقل مدة عند الوصول، إغلاق الوصول، وإيقاف البيع. لا تمس حجزًا قائمًا." : "الأنواع في صفوف والليالي في أعمدة. الرمادي سعر النوع الأساسي (لا سعر في التقويم). تعديل الأسعار لا يمس حجزًا قائمًا."} action={<BranchPicker allowAll />} />
+      {restrOn && (
+        <div className="mb-3 flex max-w-full flex-wrap gap-1 rounded-xl bg-rai-surface-sunken p-1 text-sm" role="tablist" data-testid="rates-modes">
+          <button type="button" role="tab" aria-selected={mode === "rates"} onClick={() => { setMode("rates"); setPicked(new Map()); setAnchor(null); }} className={`min-h-[44px] rounded-lg px-3 py-1.5 ${mode === "rates" ? "bg-rai-surface font-medium text-rai-ink shadow-sm" : "text-rai-ink-muted"}`} data-testid="rates-mode-prices">الأسعار</button>
+          <button type="button" role="tab" aria-selected={mode === "restr"} onClick={() => { setMode("restr"); setPicked(new Map()); setAnchor(null); }} className={`min-h-[44px] rounded-lg px-3 py-1.5 ${mode === "restr" ? "bg-rai-surface font-medium text-rai-ink shadow-sm" : "text-rai-ink-muted"}`} data-testid="rates-mode-restrictions">القيود</button>
+        </div>
+      )}
       {allBranches && <div className="mb-3 rounded-xl border-2 border-dashed px-3 py-2 text-sm" role="note" data-testid="rates-readonly-note"><b>عرض جميع الفروع للقراءة فقط.</b> الأرقام أدناه كما هي في كل فرع. لتعديل سعر اضغط «فتح الفرع للتعديل» بجانب النوع، أو اختر الفرع من القائمة أعلاه.</div>}
       {q.error && <div className="mb-4">{cal.categories.length ? <ErrorBanner message={q.error} /> : <LoadErrorCard message={q.error} onRetry={q.reload} />}</div>}
       {notice && <p className="mb-4 rounded-xl bg-success-500/10 px-3 py-2 text-sm text-success-600" role="status">{notice}</p>}
@@ -81,7 +109,7 @@ export default function AdminRates() {
         {!allBranches && selection.length > 0 && <>
           <span className="text-sm text-ink-600">المحددة: {selection.length}</span>
           <button type="button" className="btn-ghost text-sm" onClick={() => setPicked(new Map())}><X className="h-4 w-4" /> إلغاء التحديد</button>
-          <button type="button" className="btn-primary text-sm" onClick={() => setEditing(true)}>تعديل المحدد</button>
+          <button type="button" className="btn-primary text-sm" onClick={() => setEditing(true)} data-testid="rates-edit-selected">تعديل المحدد</button>
         </>}
         {!allBranches && <button type="button" className="btn-outline text-sm" onClick={() => setGrouping(true)} disabled={!cal.categories.length}><Layers className="h-4 w-4" /> تعديل مجموعة</button>}
       </div>
@@ -100,18 +128,24 @@ export default function AdminRates() {
               </tr>
             </thead>
             <tbody>
-              {cal.categories.map((c) => <TypeRows key={c.branch_id ? `${c.branch_id}:${c.id}` : c.id} c={c} past={isPast} picked={picked} onPick={toggle} readOnly={allBranches} branchName={allBranches ? branchName(c.branch_id) : undefined} onOpen={c.branch_id ? () => setBranchId(c.branch_id!) : undefined} />)}
+              {cal.categories.map((c) => mode === "restr"
+                ? <RestrictionRows key={c.branch_id ? `${c.branch_id}:${c.id}` : c.id} c={c} past={isPast} picked={picked} onPick={toggle} readOnly={allBranches} restrOf={(night) => restrMap.get(`${c.id}|${night}`)} branchName={allBranches ? branchName(c.branch_id) : undefined} onOpen={c.branch_id ? () => setBranchId(c.branch_id!) : undefined} />
+                : <TypeRows key={c.branch_id ? `${c.branch_id}:${c.id}` : c.id} c={c} past={isPast} picked={picked} onPick={toggle} readOnly={allBranches} branchName={allBranches ? branchName(c.branch_id) : undefined} onOpen={c.branch_id ? () => setBranchId(c.branch_id!) : undefined} />)}
             </tbody>
           </table>
         </Card>
       )}
-      <p className="mt-3 text-[11px] text-ink-400">{!allBranches && <>اضغط خانة لتحديدها، وShift مع الضغط لتحديد مدى في الصف نفسه. «المتوفر» للعرض: الوحدات الفعّالة ناقص الحجوزات المؤكدة والمقيمة تلك الليلة. الأسبوعي والشهري والحد الأدنى في «أنواع الوحدات»؛ التأمين في إعدادات الفرع.</>}</p>
+      <p className="mt-3 text-[11px] text-ink-400">{mode === "restr"
+        ? (!allBranches ? <>اضغط خانة لتحديدها، وShift مع الضغط لتحديد مدى في الصف نفسه. «٢+» أقل مدة إقامة عند الوصول في تلك الليلة، «✕ وصول» إغلاق الوصول، «✕ بيع» إيقاف البيع عن الليلة. القيد لا يمس حجزًا قائمًا.</> : <>«٢+» أقل مدة إقامة عند الوصول، «✕ وصول» إغلاق الوصول، «✕ بيع» إيقاف البيع.</>)
+        : (!allBranches && <>اضغط خانة لتحديدها، وShift مع الضغط لتحديد مدى في الصف نفسه. «المتوفر» للعرض: الوحدات الفعّالة ناقص الحجوزات المؤكدة والمقيمة تلك الليلة. الأسبوعي والشهري والحد الأدنى في «أنواع الوحدات»؛ التأمين في إعدادات الفرع.</>)}</p>
 
-      <Modal open={editing} title={`تعديل المحدد (${selection.length})`} onClose={() => setEditing(false)}>
-        {editing && branchId && <EditSelection branchId={branchId} cells={selection} categories={cal.categories} onDone={(n) => { setEditing(false); setNotice(`حُدِّثت الخانات: ${n}.`); reload(); }} />}
+      <Modal open={editing} title={mode === "restr" ? `تعديل قيود المحدد (${selection.length})` : `تعديل المحدد (${selection.length})`} onClose={() => setEditing(false)}>
+        {editing && branchId && mode === "rates" && <EditSelection branchId={branchId} cells={selection} categories={cal.categories} onDone={(n) => { setEditing(false); setNotice(`حُدِّثت الخانات: ${n}.`); reload(); }} />}
+        {editing && branchId && mode === "restr" && <EditRestrictions branchId={branchId} cells={selection} onDone={(n) => { setEditing(false); setNotice(`حُدِّثت الخانات: ${n}.`); reload(); }} />}
       </Modal>
-      <Modal open={grouping} title="تعديل مجموعة" onClose={() => setGrouping(false)} wide>
-        {grouping && branchId && <GroupEdit branchId={branchId} today={cal.today} categories={cal.categories} onDone={(n) => { setGrouping(false); setNotice(`حُدِّثت الخانات: ${n}.`); reload(); }} />}
+      <Modal open={grouping} title={mode === "restr" ? "تعديل قيود مجموعة" : "تعديل مجموعة"} onClose={() => setGrouping(false)} wide>
+        {grouping && branchId && mode === "rates" && <GroupEdit branchId={branchId} today={cal.today} categories={cal.categories} onDone={(n) => { setGrouping(false); setNotice(`حُدِّثت الخانات: ${n}.`); reload(); }} />}
+        {grouping && branchId && mode === "restr" && <GroupEditRestrictions branchId={branchId} today={cal.today} categories={cal.categories} onDone={(n) => { setGrouping(false); setNotice(`حُدِّثت الخانات: ${n}.`); reload(); }} />}
       </Modal>
     </div>
   );
@@ -122,22 +156,7 @@ function TypeRows({ c, past, picked, onPick, readOnly = false, branchName, onOpe
   const label = (r: Row) => (r === "platform" ? "سعر المنصات" : c.price_mode === "by_channel" ? "سعر النظام" : "السعر");
   return (
     <>
-      <tr data-testid="rates-type" data-type={c.name}>
-        <th scope="row" className="sticky right-0 z-10 border-l border-t border-ink-100 bg-white px-3 pb-1 pt-2 text-right align-top font-normal">
-          <div className="font-semibold text-ink-800">{c.name}</div>
-          {readOnly && branchName && <div className="mt-0.5 flex flex-wrap items-center gap-1"><Badge testId="rates-branch">{branchName}</Badge>{onOpen && <button type="button" className="btn-ghost shrink-0 whitespace-nowrap p-1 text-[11px]" onClick={onOpen} data-testid="rates-open-branch" aria-label={`فتح فرع ${c.name} لتعديل الأسعار`}>فتح الفرع للتعديل</button>}</div>}
-          <div className={`mt-0.5 text-[10px] leading-4 text-ink-400 ${readOnly ? "hidden sm:block" : ""}`}>
-            الأساسي {sar(c.base_price)}{c.min_nightly != null && <> · الأدنى {sar(c.min_nightly)}</>}
-            {(c.weekly_price != null || c.monthly_price != null) && <div>{c.weekly_price != null && <>أسبوعي {sar(c.weekly_price)}</>}{c.weekly_price != null && c.monthly_price != null && " · "}{c.monthly_price != null && <>شهري {sar(c.monthly_price)}</>}</div>}
-            <div>المتوفر من {c.units}</div>
-          </div>
-        </th>
-        {c.days.map((d) => (
-          <td key={d.night} className={`border-t border-ink-100 px-1 pt-2 text-center font-medium ${past(d.night) ? "bg-ink-50 text-ink-400" : d.available === 0 ? "text-danger-600" : "text-ink-500"}`} data-testid="rates-available">
-            {d.available}/{c.units}
-          </td>
-        ))}
-      </tr>
+      <TypeHeader c={c} readOnly={readOnly} branchName={branchName} onOpen={onOpen} past={past} />
       {rows.map((r) => (
         <tr key={r}>
           <th scope="row" className="sticky right-0 z-10 border-l border-ink-100 bg-white px-3 py-1 text-right text-[11px] font-medium text-ink-500">{label(r)}</th>
@@ -159,6 +178,164 @@ function TypeRows({ c, past, picked, onPick, readOnly = false, branchName, onOpe
         </tr>
       ))}
     </>
+  );
+}
+
+/** The type's name row with its availability count per night — shared by both modes */
+function TypeHeader({ c, readOnly = false, branchName, onOpen, past }: { c: RateCategory; readOnly?: boolean; branchName?: string; onOpen?: () => void; past: (night: string) => boolean }) {
+  return (
+    <tr data-testid="rates-type" data-type={c.name}>
+      <th scope="row" className="sticky right-0 z-10 border-l border-t border-ink-100 bg-white px-3 pb-1 pt-2 text-right align-top font-normal">
+        <div className="font-semibold text-ink-800">{c.name}</div>
+        {readOnly && branchName && <div className="mt-0.5 flex flex-wrap items-center gap-1"><Badge testId="rates-branch">{branchName}</Badge>{onOpen && <button type="button" className="btn-ghost shrink-0 whitespace-nowrap p-1 text-[11px]" onClick={onOpen} data-testid="rates-open-branch" aria-label={`فتح فرع ${c.name} لتعديل الأسعار`}>فتح الفرع للتعديل</button>}</div>}
+        <div className={`mt-0.5 text-[10px] leading-4 text-ink-400 ${readOnly ? "hidden sm:block" : ""}`}>
+          الأساسي {sar(c.base_price)}{c.min_nightly != null && <> · الأدنى {sar(c.min_nightly)}</>}
+          {(c.weekly_price != null || c.monthly_price != null) && <div>{c.weekly_price != null && <>أسبوعي {sar(c.weekly_price)}</>}{c.weekly_price != null && c.monthly_price != null && " · "}{c.monthly_price != null && <>شهري {sar(c.monthly_price)}</>}</div>}
+          <div>المتوفر من {c.units}</div>
+        </div>
+      </th>
+      {c.days.map((d) => (
+        <td key={d.night} className={`border-t border-ink-100 px-1 pt-2 text-center font-medium ${past(d.night) ? "bg-ink-50 text-ink-400" : d.available === 0 ? "text-danger-600" : "text-ink-500"}`} data-testid="rates-available">
+          {d.available}/{c.units}
+        </td>
+      ))}
+    </tr>
+  );
+}
+
+/** 0158: the restrictions row of a type — one cell per night with its min-stay, closed-arrival and stop-sell marks */
+function RestrictionRows({ c, past, picked, onPick, readOnly = false, restrOf, branchName, onOpen }: { c: RateCategory; past: (night: string) => boolean; picked: Map<string, Cell>; onPick: (cell: Cell, range: boolean) => void; readOnly?: boolean; restrOf: (night: string) => RateRestriction | undefined; branchName?: string; onOpen?: () => void }) {
+  return (
+    <>
+      <TypeHeader c={c} readOnly={readOnly} branchName={branchName} onOpen={onOpen} past={past} />
+      <tr>
+        <th scope="row" className="sticky right-0 z-10 border-l border-rai-line bg-rai-surface px-3 py-1 text-right text-[11px] font-medium text-rai-ink-muted">القيود</th>
+        {c.days.map((d) => {
+          const r = restrOf(d.night);
+          const cell: Cell = { category_id: c.id, night: d.night, row: "restr" };
+          const on = picked.has(keyOf(cell)); const isPast = past(d.night);
+          const label = `${c.name} القيود ${d.night}: ${r ? restrText(r) : "بلا قيود"}`;
+          const marks = r ? (
+            <span className="flex min-h-[2.25rem] w-full flex-col items-center justify-center gap-0.5 leading-none">
+              {r.min_stay != null && <span className="text-sm font-bold tabular-nums text-rai-sky" data-testid="restr-mark-minstay">{r.min_stay}+</span>}
+              {r.closed_to_arrival && <span className="text-[9px] font-medium text-rai-warning" data-testid="restr-mark-arrival">✕ وصول</span>}
+              {r.stop_sell && <span className="text-[9px] font-medium text-rai-danger" data-testid="restr-mark-stopsell">✕ بيع</span>}
+            </span>
+          ) : <span className="block min-h-[2.25rem]" />;
+          return (
+            <td key={d.night} className="px-0.5 py-0.5">
+              {readOnly ? <span role="text" aria-disabled="true" aria-label={label} data-testid="restr-cell" data-night={d.night} data-type={c.name} className={`block w-full rounded-lg px-0.5 py-0.5 text-center ${isPast ? "opacity-50" : ""}`}>{marks}</span>
+                : <button type="button" disabled={isPast} onClick={(e) => onPick(cell, e.shiftKey)} title={label}
+                  aria-pressed={on} aria-label={label} data-testid="restr-cell" data-night={d.night} data-type={c.name}
+                  className={`w-full rounded-lg px-0.5 py-0.5 text-center transition ${isPast ? "cursor-default bg-rai-surface-sunken opacity-50" : on ? "bg-rai-action text-rai-action-ink [&_*]:!text-rai-action-ink" : r ? "bg-rai-danger-tint ring-1 ring-inset ring-rai-danger" : "bg-rai-surface-sunken hover:ring-1 hover:ring-rai-line-strong"}`}>
+                  {marks}
+                </button>}
+            </td>
+          );
+        })}
+      </tr>
+    </>
+  );
+}
+
+/** 0158: the full restriction state applied to every selected cell; «مسح» removes all three rules from them */
+function RestrictionFields({ minStay, setMinStay, cta, setCta, ss, setSs }: { minStay: number | null; setMinStay: (n: number | null) => void; cta: boolean; setCta: (v: boolean) => void; ss: boolean; setSs: (v: boolean) => void }) {
+  return (
+    <div className="space-y-3">
+      <Field label="أقل مدة إقامة عند الوصول (ليلتان فأكثر)" hint="فارغ = بلا حد أدنى. يقيس ليالي الحجز الذي يبدأ في هذه الليلة.">
+        <NumberInput value={minStay} onChange={setMinStay} placeholder="مثال: 2" testId="restr-min-stay" />
+      </Field>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-brand-600" checked={cta} onChange={(e) => setCta(e.target.checked)} data-testid="restr-cta" /> إغلاق الوصول في هذه الليلة</label>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-brand-600" checked={ss} onChange={(e) => setSs(e.target.checked)} data-testid="restr-stop-sell" /> إيقاف البيع في هذه الليلة (لا يشملها أي حجز)</label>
+    </div>
+  );
+}
+
+function EditRestrictions({ branchId, cells, onDone }: { branchId: string; cells: Cell[]; onDone: (changed: number) => void }) {
+  const [minStay, setMinStay] = useState<number | null>(null); const [cta, setCta] = useState(false); const [ss, setSs] = useState(false); const [reason, setReason] = useState("");
+  const strip = () => cells.map(({ category_id, night }) => ({ category_id, night }));
+  async function save(clear: boolean) {
+    if (!clear && minStay != null && minStay < 2) throw new Error("VALIDATION: min_stay");
+    const r = await ratesApi.setRestrictions(clear
+      ? { branch_id: branchId, cells: strip(), clear: true, reason: reason.trim() || undefined }
+      : { branch_id: branchId, cells: strip(), min_stay: minStay, clear_min_stay: minStay == null, closed_to_arrival: cta, stop_sell: ss, reason: reason.trim() || undefined });
+    onDone(r.changed);
+  }
+  return (
+    <ActionForm onSubmit={() => save(false)}>
+      <div className="space-y-3">
+        <p className="rounded-xl bg-rai-surface-sunken px-3 py-2 text-xs text-rai-ink-muted">تُطبَّق هذه القيود كاملة على كل الخانات المحددة ({cells.length}). القيد لا يمس حجزًا قائمًا، ويُسجَّل ما استبدله.</p>
+        <RestrictionFields minStay={minStay} setMinStay={setMinStay} cta={cta} setCta={setCta} ss={ss} setSs={setSs} />
+        <Field label="ملاحظة (اختياري)"><input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="مثال: موسم الإجازة" /></Field>
+      </div>
+      <div className="mt-5 flex flex-wrap gap-2">
+        <Submit label="حفظ القيود" />
+        <ClearRestrictionsButton onClear={() => save(true)} />
+      </div>
+    </ActionForm>
+  );
+}
+
+/** «مسح القيود»: runs inside the same form so its errors show there too. */
+function ClearRestrictionsButton({ onClear }: { onClear: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
+  return (
+    <>
+      <button type="button" className="btn-outline" disabled={busy} data-testid="restr-clear" onClick={async () => { setBusy(true); setErr(null); try { await onClear(); } catch (e) { setErr(toArabicError(e)); } finally { setBusy(false); } }}>مسح القيود</button>
+      {err && <span className="w-full text-sm text-rai-danger" role="alert">{err}</span>}
+    </>
+  );
+}
+
+function GroupEditRestrictions({ branchId, today, categories, onDone }: { branchId: string; today: string; categories: RateCategory[]; onDone: (changed: number) => void }) {
+  const [from, setFrom] = useState(today); const [to, setTo] = useState(addDaysISO(today, 30));
+  const [types, setTypes] = useState<Set<string>>(new Set(categories.map((c) => c.id)));
+  const [days, setDays] = useState<Set<number>>(new Set([0, 1, 2, 3, 4, 5, 6]));
+  const [mode, setMode] = useState<"set" | "clear">("set");
+  const [minStay, setMinStay] = useState<number | null>(null); const [cta, setCta] = useState(false); const [ss, setSs] = useState(false); const [reason, setReason] = useState("");
+  const chosen = categories.filter((c) => types.has(c.id));
+  const flip = <T,>(s: Set<T>, v: T) => { const n = new Set(s); if (n.has(v)) n.delete(v); else n.add(v); return n; };
+  return (
+    <ActionForm onSubmit={async () => {
+      if (!chosen.length) throw new Error("VALIDATION: categories");
+      if (days.size === 0) throw new Error("VALIDATION: cells");   // no weekday chosen: nothing to change (an empty list would mean every day)
+      if (mode === "set" && minStay != null && minStay < 2) throw new Error("VALIDATION: min_stay");
+      const r = await ratesApi.setRestrictions({ branch_id: branchId, from, to, category_ids: chosen.map((c) => c.id), weekdays: days.size === 7 ? [] : [...days],
+        ...(mode === "clear" ? { clear: true } : { min_stay: minStay, clear_min_stay: minStay == null, closed_to_arrival: cta, stop_sell: ss }), reason: reason.trim() || undefined });
+      onDone(r.changed);
+    }}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="من"><input type="date" className="input" dir="ltr" min={today} value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+        <Field label="إلى"><input type="date" className="input" dir="ltr" min={from} value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+      </div>
+      <fieldset className="mt-3">
+        <legend className="label">الأنواع</legend>
+        <div className="flex flex-wrap gap-2">
+          {categories.map((c) => (
+            <label key={c.id} className={`flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-sm ${types.has(c.id) ? "border-rai-action bg-rai-sky-tint text-rai-ink" : "border-rai-line text-rai-ink-muted"}`}>
+              <input type="checkbox" className="h-4 w-4 accent-brand-600" checked={types.has(c.id)} onChange={() => setTypes(flip(types, c.id))} />{c.name}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <fieldset className="mt-3">
+        <legend className="label">أيام الأسبوع</legend>
+        <div className="flex flex-wrap gap-1.5">
+          {DAY_NAMES.map((n, i) => (
+            <button key={n} type="button" aria-pressed={days.has(i)} onClick={() => setDays(flip(days, i))}
+              className={`rounded-lg border px-2.5 py-1 text-xs ${days.has(i) ? "border-rai-action bg-rai-sky-tint font-medium text-rai-ink" : "border-rai-line text-rai-ink-muted"}`}>{n}</button>
+          ))}
+        </div>
+      </fieldset>
+      <div className="mt-4 flex gap-4 text-sm">
+        <label className="flex items-center gap-1.5"><input type="radio" name="restr-mode" checked={mode === "set"} onChange={() => setMode("set")} /> تحديد قيود</label>
+        <label className="flex items-center gap-1.5"><input type="radio" name="restr-mode" checked={mode === "clear"} onChange={() => setMode("clear")} /> مسح القيود</label>
+      </div>
+      {mode === "set" && <div className="mt-3"><RestrictionFields minStay={minStay} setMinStay={setMinStay} cta={cta} setCta={setCta} ss={ss} setSs={setSs} />
+        <p className="mt-2 rounded-xl bg-rai-surface-sunken px-3 py-2 text-xs text-rai-ink-muted">تُطبَّق هذه القيود كاملة على كل ليالي المدى للأنواع المختارة. القيد لا يمس حجزًا قائمًا.</p></div>}
+      <div className="mt-3"><Field label="ملاحظة (اختياري)"><input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="مثال: صيانة مجدولة" /></Field></div>
+      <Submit label={mode === "clear" ? "مسح القيود" : "تطبيق القيود"} />
+    </ActionForm>
   );
 }
 

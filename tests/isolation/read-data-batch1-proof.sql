@@ -82,7 +82,9 @@ update spec set page = '/admin/rooms', ind_roles = '{owner,manager,supervisor}' 
 update spec set page = '/admin/rates', ind_roles = '{owner,manager,supervisor,finance,housekeeping}', deny_mode = 'null' where id = 'fn_price_limits';
 update spec set page = '/admin/journey', ind_roles = '{owner,manager,supervisor,finance,housekeeping}' where id = 'fn_admin_alert_rules';
 update spec set page = '/admin/review', ind_roles = '{owner}' where id = 'fn_review_list';
-update spec set page = '/admin/audit-logs', ind_roles = '{owner,manager}' where id = 'fn_lookup_trace';
+-- user decision 2026-11-29 01:21:56 (WhatsApp, "نعم" to: audit-log view grantees may open error details by trace code, not only owner/manager):
+-- individual mode = page grant only (every role); legacy accounts keep owner/manager. Before/after values and security events stay withheld (checked in tests/sql/audit_trace_tests.sql).
+update spec set page = '/admin/audit-logs', ind_roles = '{owner,manager,supervisor,finance,housekeeping}' where id = 'fn_lookup_trace';
 update spec set deny_mode = 'null' where id = 'fn_review_summary';
 update spec set exp_ids_sql = $q$select array_agg(delay_minutes::text order by delay_minutes::text) from alert_rules where organization_id = {org}::uuid and delay_minutes = case (select m.org_code from mk_org m where m.org = {org}::uuid) when 'A' then 111 when 'B' then 222 else 333 end$q$, act_ids = '$[*].delay_minutes' where id = 'fn_admin_alert_rules';
 update spec set exp_eq = $q$select jsonb_build_object('base', base_price_halalas) from room_categories where id = {cat}::uuid$q$ where id = 'fn_price_limits';
