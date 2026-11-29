@@ -1,1 +1,4 @@
-{"version":"20261129140000","note":"newest migration applied by hand on the real project: 0165 platform inactivity alerts, one transaction (lock_timeout 5s, statement_timeout 90s), 2026-11-29 17:56 Riyadh, after a fresh encrypted backup (20261129-145245) with a scratch restore (120 tables, 625 rows, counts and hashes identical), preflight match on head, function hash and activity, and read back from schema_migrations, pg_proc, grants, RLS and inventory hash."}
+{
+  "version": "20261129143000",
+  "note": "newest migration applied by hand on the real project: 0165a inventory hash collation independent + refresh delete-where fix, one transaction (lock_timeout 5s, statement_timeout 90s), 2026-11-29 19:22 Riyadh, after a fresh encrypted backup (20261129-161730, dual-locale restore verified, private Drive roundtrip byte-identical) with preflight match on head, operators and function hash; read back from schema_migrations, pg_proc and grants; real operator REST refresh returned 200 ran=true."
+}

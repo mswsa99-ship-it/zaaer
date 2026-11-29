@@ -161,6 +161,7 @@ run_tests tests/sql/individual_permission_drafts_tests.sql
 run_tests tests/sql/history_details_tests.sql
 echo "== running platform inactivity alert tests (0165)"
 run_tests tests/sql/platform_inactivity_alerts_tests.sql
+run_tests tests/sql/unqualified_delete_guard_tests.sql
 run_tests tests/sql/platform_inactivity_alerts_v3_tests.sql
 run_tests tests/sql/platform_inactivity_alerts_bounded_tests.sql
 run_tests tests/sql/page_rls_tests.sql

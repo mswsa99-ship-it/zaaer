@@ -4,7 +4,7 @@
 -- `set timezone = 'UTC';` first where the console allows it (hosted consoles default to UTC).
 select c.relname as tbl,
        (xpath('/row/n/text()', query_to_xml(format('select count(*) as n from public.%I', c.relname), false, true, '')))[1]::text::bigint as n,
-       (xpath('/row/h/text()', query_to_xml(format('select md5(coalesce(string_agg(x::text, ''|'' order by x::text), '''')) as h from public.%I x', c.relname), false, true, '')))[1]::text as hash
+       (xpath('/row/h/text()', query_to_xml(format('select md5(coalesce(string_agg(x::text, ''|'' order by x::text collate "C"), '''')) as h from public.%I x', c.relname), false, true, '')))[1]::text as hash
 from pg_class c
 where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
 order by 1;
