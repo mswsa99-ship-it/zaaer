@@ -72,7 +72,9 @@ test("two-branch export: a Jeddah reservation made in the demo UI shows in the a
   expect(fs.statSync("/tmp/proof/all-branches.xlsx").size).toBeGreaterThan(1000);
 });
 
-test("CAL1 departure picker: days up to the arrival are disabled, click is rejected, 390px screenshot", async ({ page, loginAs }) => {
+for (const fixed of [null, "2026-11-30T09:00:00+03:00", "2026-12-15T09:00:00+03:00"]) {
+test(`CAL1 departure picker: days up to the arrival are disabled, click is rejected, 390px screenshot${fixed ? ` (clock ${fixed.slice(0, 10)})` : ""}`, async ({ page, loginAs }) => {
+  if (fixed) await page.clock.install({ time: new Date(fixed) });   // a month-end and a mid-month day, so the picker's opening month is covered both ways
   await loginAs("supervisor");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/#/staff/reservations/new", { waitUntil: "networkidle" });
@@ -95,6 +97,7 @@ test("CAL1 departure picker: days up to the arrival are disabled, click is rejec
   expect(disabledCount).toBeGreaterThan(0);
   await page.screenshot({ path: process.env.CAL1_SHOT ?? "test-results/after-departure-calendar.png" });
 });
+}
 
 test("ALLDASH owner operations centre offers «جميع الفروع» (390px) and the combined total is at least one branch", async ({ page, loginAs }) => {
   await loginAs("owner");

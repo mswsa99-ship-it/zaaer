@@ -62,9 +62,9 @@ const listeners = new Set<Listener>();
 let emitTimer: number | null = null; const dirty = new Set<string>();
 /** The server publishes only content-free signals (table realtime_deletes, one per insert, update or delete, with the source table named in `source`).
  *  A demo listener on that signal fires whenever the demo changes the table the signal names; an operator-scoped one (no source in the filter) fires on any change. */
-function signalSourceTable(f: { table: string; filter?: string }): string {
+export function signalSourceTable(f: { table: string; filter?: string }): string {
   if (f.table !== "realtime_deletes") return f.table;
-  const m = /^source=eq\.(.+)$/.exec(f.filter ?? "");
+  const m = /^source=eq\.([^,&]+)$/.exec(f.filter ?? "");
   return m ? m[1] : "*";
 }
 function emit(table: string) { dirty.add(table); persist(); notifyLater(); }

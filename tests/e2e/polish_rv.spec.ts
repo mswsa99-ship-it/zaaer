@@ -12,6 +12,8 @@ for (const w of [360, 390]) {
       // each card has two actions since the operator can enter a hotel: enter, and suspend/activate. Both must meet the hit-area rules.
       const enterBtn = cards.first().getByTestId("operator-enter");
       const btn = cards.first().getByRole("button", { name: /^(إيقاف|تفعيل)/ });
+      await expect(btn).toHaveCount(1);
+      await expect(enterBtn).toHaveCount(1);
       for (const b of [enterBtn, btn]) {
         const box = (await b.boundingBox())!;
         expect(box.height).toBeGreaterThanOrEqual(44);
