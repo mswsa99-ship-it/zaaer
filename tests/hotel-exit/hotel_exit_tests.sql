@@ -120,7 +120,7 @@ begin
     not exists (
       select 1 from information_schema.columns c
        where c.table_schema = 'public' and c.column_name = 'organization_id'
-         and c.table_name not in ('platform_events', 'platform_support_grants', 'hotel_exit_archives', 'hotel_exit_rows', 'hotel_exit_restore_jobs')
+         and c.table_name not in ('platform_events', 'platform_support_grants', 'hotel_exit_archives', 'hotel_exit_rows', 'hotel_exit_restore_jobs', 'platform_email_sync', 'platform_operator_realtime_entries', 'realtime_deletes')
          and c.table_name not in (select table_name from fn_hotel_exit_tables()))
     and not exists (
       select 1 from fn_hotel_exit_tables() x

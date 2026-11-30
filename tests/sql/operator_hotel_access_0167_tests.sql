@@ -1,5 +1,5 @@
 -- 0167 tests (written fresh 30 Nov 2026 against the real interfaces; NEW implementation): the platform operator enters any hotel as an invisible owner-level
--- admin. Requirement source: the user's originals of 29 Nov 2026 (20:57:16, 20:58:53, 22:35:28, 22:36:24) as verified by the lead; this file is not authority.
+
 -- One transaction, rolled back. Each refusal is paired with a positive that proves the same path works when it should.
 \set ON_ERROR_STOP on
 begin;

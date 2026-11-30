@@ -33,3 +33,12 @@ UI/client/test modifications are reconstructed compatibility changes, NOT byte-e
 - Current operator audit attribution remains the applied 0167 model (operator_user in hotel audit details), not the old lane's platform-events-only identity design. Reviewer must rule on this behavioural difference.
 - Realtime entry revocation is wired for explicit leave/switch/sign-out. Cross-tab shared server entry revocation and refresh-token session changes need independent review.
 - Original final realtime parity tests and some late client hunks were not recoverable; rebuilt coverage is not a claim of byte identity.
+
+## Replacement-review fixes
+
+F1: realtime entry calls the normal audited hotel-entry RPC. F2: entries expire after 12h from last explicit entry and server session termination marks them left; explicit client sign-out already calls leave. No background heartbeat extends authorization silently. Expiry requires explicit re-entry.
+F3: publication mutation refuses unknown tables. Before hosted apply, capture scripts/realtime-publication-snapshot.sql output with the backup. It restores exact prior flags/table membership after 0175 rollback. F6: the complete hotel-exit suite calls patched deletion in test transactions and verifies full restore. F8: rollback files rehearsed on a pre-0174 clone, preserving exact function preimages and publication state. F9: newly introduced claimed-user-approval comments removed; such comments are never authorization. Release packages exclude .env.staging and .env.example.
+
+Required hosted pre-apply gate: confirm with a real staging Realtime token that row-policy evaluation has empty request.headers. Confirm ordinary REST supplies request.headers and cannot use the realtime exception. Local SQL models both conditions but cannot prove the hosted service's GUC behaviour. Do not publish until this check is recorded. Capture publication tables and all four flags; unexpected publication members stop the migration. Rollback order: stop frontend/edge callers, 0175_rollback.sql, captured publication restore SQL, then 0174_rollback.sql. Rollback does not undo already changed Auth emails or audit history; reconcile unresolved drift explicitly from backup evidence.
+
+Optional owner-policy changes F4/F5/F7 are NOT implemented at this checkpoint. Staff branch-assignment editing predates this diff and is not a new capability here. Invoice-correction 0166/IU02 remain separately subject to reviewer acceptance.

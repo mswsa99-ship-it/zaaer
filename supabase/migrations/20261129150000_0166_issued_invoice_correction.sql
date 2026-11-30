@@ -1,9 +1,5 @@
 -- 0166: correcting an issued invoice (new implementation, written 30 Nov 2026 from the real develop 49cb24c interfaces).
 --
--- Requirement (the user's own words, 29 Nov 2026): 19:04:13 (voice) under the
--- Zakat rules an invoice is never edited, any change is a cancellation of the invoice with a replacement invoice recorded;
--- 19:17:16 «نعم اشعار دائن وفاتورة بديله» (a credit note linked to the original, and a replacement invoice with a new number).
---
 -- What this migration does
 --   * An issued invoice is never edited in place: fn_staff_edit_invoice refuses it (ISSUED_USE_CORRECTION) and points to the
 --     correction. Plain cancellation (fn_cancel_invoice) is NOT changed by this migration (open policy, see below), except that

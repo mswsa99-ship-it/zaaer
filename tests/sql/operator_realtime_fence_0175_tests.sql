@@ -8,6 +8,9 @@ select set_config('request.jwt.claim.sub','17500000-0000-0000-0000-000000000001'
 set local role authenticated;
 select fn_operator_realtime_enter('17500000-0000-0000-0000-000000000002');
 insert into rf_res select 'RF1 entry grants exactly selected realtime hotel',array(select fn_rt_operator_orgs())=array['17500000-0000-0000-0000-000000000002'::uuid];
+reset role;
+insert into rf_res select 'RF7 realtime entry alone writes entry audit',exists(select 1 from platform_events where actor_user_id='17500000-0000-0000-0000-000000000001' and organization_id='17500000-0000-0000-0000-000000000002' and action='operator.hotel_enter');
+set local role authenticated;
 select fn_operator_realtime_leave('17500000-0000-0000-0000-000000000002');
 insert into rf_res select 'RF2 leave revokes realtime hotel',not exists(select fn_rt_operator_orgs());
 select fn_operator_realtime_enter('17500000-0000-0000-0000-000000000002');
@@ -28,6 +31,40 @@ set local role authenticated;
 insert into rf_res select 'RF5 ended session gets no realtime',not exists(select fn_rt_operator_orgs());
 select set_config('request.jwt.claims','{"sub":"17500000-0000-0000-0000-000000000001"}',true),set_config('request.headers','{}',true);
 insert into rf_res select 'RF6 REST headers prevent realtime exception',not exists(select fn_rt_operator_orgs());
+reset role;
+select set_config('request.headers','',true);
+update platform_operator_realtime_entries set entered_at=now()-interval '13 hours';
+set local role authenticated;
+insert into rf_res select 'RF8 stale entry expires',not exists(select fn_rt_operator_orgs());
+select fn_operator_realtime_enter('17500000-0000-0000-0000-000000000002');
+reset role;
+select fn_end_sessions('17500000-0000-0000-0000-000000000001');
+insert into rf_res select 'RF9 ending sessions closes every realtime entry',not exists(select 1 from platform_operator_realtime_entries where operator_user_id='17500000-0000-0000-0000-000000000001' and left_at is null);
+insert into platform_operators(auth_user_id,full_name) values('17500000-0000-0000-0000-000000000004','second operator');
+insert into organizations(id,name_ar) values('17500000-0000-0000-0000-000000000005','second hotel');
+select set_config('request.jwt.claim.sub','17500000-0000-0000-0000-000000000004',true),set_config('request.jwt.claims','{"sub":"17500000-0000-0000-0000-000000000004"}',true);
+set local role authenticated;
+select fn_operator_realtime_enter('17500000-0000-0000-0000-000000000005');
+insert into rf_res select 'RF10 second operator sees only second hotel',array(select fn_rt_operator_orgs())=array['17500000-0000-0000-0000-000000000005'::uuid];
+select set_config('request.jwt.claim.sub','17500000-0000-0000-0000-000000000001',true),set_config('request.jwt.claims','{"sub":"17500000-0000-0000-0000-000000000001"}',true);
+insert into rf_res select 'RF11 second operator cannot revive first operator entries',not exists(select fn_rt_operator_orgs());
+-- A real ordinary owner in the seed hotel, never a platform operator.
+reset role;
+select set_config('request.jwt.claim.sub',(select auth_user_id::text from staff_profiles where organization_id='00000000-0000-0000-0000-000000000001' and role='owner' and not is_system limit 1),true),set_config('request.jwt.claims','{}',true);
+set local role authenticated;
+do $$ declare q text; begin
+ foreach q in array array[
+  'select fn_operator_realtime_enter(''17500000-0000-0000-0000-000000000002'')',
+  'select fn_platform_staff_email_set(''17500000-0000-0000-0000-000000000099'',''no@test.local'')',
+  'select fn_platform_staff_email_pending(''17500000-0000-0000-0000-000000000099'')',
+  'select fn_platform_staff_email_synced(''17500000-0000-0000-0000-000000000099'')',
+  'select fn_platform_staff_email_repair_begin(''17500000-0000-0000-0000-000000000099'',true)',
+  'select fn_platform_reveal_guest(''17500000-0000-0000-0000-000000000099'')'
+ ] loop
+  begin execute q; insert into rf_res values ('RF12 ordinary hotel user refused: '||q,false);
+  exception when insufficient_privilege then insert into rf_res values ('RF12 ordinary hotel user refused: '||q,true);end;
+ end loop;
+end $$;
 select case when ok then 'PASS' else 'FAIL' end as result,name from rf_res;
-do $$ begin if exists(select 1 from rf_res where ok is not true) or (select count(*) from rf_res)<>6 then raise exception 'RT FENCE FAILED';end if;end $$;
+do $$ begin if exists(select 1 from rf_res where ok is not true) or (select count(*) from rf_res)<>17 then raise exception 'RT FENCE FAILED';end if;end $$;
 rollback;

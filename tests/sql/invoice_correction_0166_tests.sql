@@ -1,7 +1,4 @@
 -- 0166 tests (written fresh 30 Nov 2026 against the real interfaces): correcting an issued invoice by a linked credit note
--- and a replacement invoice. One transaction, rolled back. Acceptance comes from the user's requirement (29 Nov 2026
--- 19:04:13 and 19:17:16: an issued invoice is never edited; credit note linked to the original plus a replacement with a new
--- number), not from any recovered test.
 \set ON_ERROR_STOP on
 begin;
 create temp table res(name text primary key, ok boolean not null, detail text);

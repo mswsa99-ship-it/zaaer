@@ -1,5 +1,5 @@
 -- 0169 dormant-account report (30-day rule + 10-step completion + >10% alert-only).
--- REVISED to the user's 30 Nov 06:14:03 decision (original on the phone channel; this comment is not authority): the system only ALERTS periodically; the
+-- The system only ALERTS periodically; the
 -- platform operator reviews and decides; any deletion is the operator's own act. The verdict 'deletion_candidate' of the earlier recovered draft is replaced by
 -- 'dormant_review_alert'. Protected-activity exclusions (reservations, financial, activity) remain: they decide what is shown for review, they are not the operator's decision.
 -- ALERT ONLY: this migration creates ONE reporting function. It has no DELETE or other write on business data, no scheduler, no trigger, no pg_cron, no edge job.

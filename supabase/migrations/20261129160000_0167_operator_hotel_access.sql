@@ -1,5 +1,5 @@
 -- 0167 (NEW implementation, local candidate, not accepted): the platform operator enters any hotel with the owner's rights, invisible to the hotel.
--- Source (user originals, Asia/Riyadh, 29 Nov 2026, verified by the lead from the chat history): 20:57:16, 20:58:53, 22:35:28, 22:36:24. This text is a reference, not authority.
+
 -- Design (reviewed in writing, not yet accepted): the operator reuses the owner path. Authority is the caller's own active platform_operators entry; the
 -- request header x-operator-hotel only SELECTS the hotel (a client-settable value is never authority). A real, active staff row of a non-suspended hotel
 -- always wins. Per hotel one hidden system staff row («إدارة النظام», is_system, inactive, no login) is the acting identity, so the existing owner checks,

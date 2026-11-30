@@ -12,7 +12,7 @@
 --     an entry with left_at null, the hotel not exited, and its hidden system owner row existing.
 --  4. The hotel-exit change (lost 0168 X1) patches fn_hotel_exit_tables / fn_hotel_exit_delete in place with exact-anchor replacements that fail loudly
 --     if the function shape differs, instead of copying whole 0102/0107 bodies over later definitions.
--- Everything between (delete signals, branch and message signals, anon column grant, publication) is the lost 0168 text, byte for byte.
+-- Delete-signal logic is recovered; publication safety checks and the forward compatibility layer are reconstructed.
 do $g$ begin
   if to_regclass('public.platform_operators') is null
      or not exists (select 1 from information_schema.columns where table_schema='public' and table_name='staff_profiles' and column_name='is_system')
@@ -38,6 +38,7 @@ begin
      or not exists (select 1 from platform_operators po where po.auth_user_id = auth.uid() and po.is_active)
     then raise exception 'FORBIDDEN: platform operator required' using errcode = '42501'; end if;
   if not exists (select 1 from organizations where id = p_org and exited_at is null) then raise exception 'NOT_FOUND: hotel'; end if;
+  perform fn_operator_enter(p_org); -- shares the audited hotel-entry path
   insert into platform_operator_realtime_entries(operator_user_id, organization_id) values (auth.uid(), p_org)
    on conflict (operator_user_id, organization_id) do update set entered_at = now(), left_at = null;
   return jsonb_build_object('ok', true, 'organization_id', p_org);
@@ -61,7 +62,7 @@ grant execute on function fn_operator_realtime_leave(uuid) to authenticated;
 create or replace function fn_rt_operator_orgs() returns setof uuid language sql stable security definer set search_path=public as $$
  select e.organization_id from platform_operator_realtime_entries e
  where coalesce(nullif(current_setting('request.headers',true),''),'')='' and auth.uid() is not null
-   and e.operator_user_id=auth.uid() and e.left_at is null
+   and e.operator_user_id=auth.uid() and e.left_at is null and e.entered_at > now() - interval '12 hours'
    and exists(select 1 from platform_operators po where po.auth_user_id=auth.uid() and po.is_active)
    and exists(select 1 from organizations o where o.id=e.organization_id and o.exited_at is null)
    and exists(select 1 from staff_profiles sp where sp.organization_id=e.organization_id and sp.is_system)
@@ -187,9 +188,10 @@ begin
  end loop;
  -- Supabase hosts have the publication; a plain Postgres (the test database) does not and has nothing to publish to.
  if exists (select 1 from pg_publication where pubname='supabase_realtime') then
+  if exists (select 1 from pg_publication_tables where pubname='supabase_realtime' and (schemaname <> 'public' or tablename <> all(array['reservations','rooms','conversations','conversation_messages','human_handoff_tickets','maintenance_tickets','housekeeping_tasks','financial_vouchers','realtime_deletes','branches']))) then raise exception '0175: unexpected table in supabase_realtime, refusing publication-wide change'; end if;
   -- Realtime does not apply row policies to DELETE events: every subscriber would learn the id and time of a row deleted in ANY hotel.
   -- Only inserts and updates are published (tested on the isolated project: inserts and updates still arrive, deletes are not delivered).
-  -- The publication holds only the tables above (checked before this change); a delete is no longer pushed, the screens refresh on their next event or load.
+  -- The assertion above bounds the publication-wide change; a delete is no longer pushed, the screens refresh on their next event or load.
   alter publication supabase_realtime set (publish = 'insert, update');
   foreach t in array array['reservations','rooms','conversations','conversation_messages','human_handoff_tickets','maintenance_tickets','housekeeping_tasks','financial_vouchers','realtime_deletes','branches'] loop
    if not exists (select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename=t) then
@@ -227,3 +229,10 @@ end $x$;
 insert into platform_activity_inventory(table_name,column_name,writer_class,included,note) values
  ('realtime_deletes','created_at','system',false,'content-free delete signal; causal action counted elsewhere')
 on conflict(table_name,column_name) do nothing;
+
+-- End-session revocation is server-side as well as the explicit sign-out client call.
+do $s$ declare d text; o text := '  if p_user is null then return 0; end if;'; begin
+ d:=pg_get_functiondef('public.fn_end_sessions(uuid)'::regprocedure);
+ if (length(d)-length(replace(d,o,'')))/length(o)<>1 then raise exception '0175: fn_end_sessions shape'; end if;
+ execute replace(d,o,o||E'\n  update public.platform_operator_realtime_entries set left_at=now() where operator_user_id=p_user and left_at is null;');
+end $s$;
