@@ -72,8 +72,8 @@ function notifyLater() {
   if (emitTimer) return;
   emitTimer = window.setTimeout(() => { emitTimer = null; const tables = [...dirty]; dirty.clear(); for (const l of listeners) if (l.table === "*" || tables.includes(l.table)) { try { l.cb(); } catch { /* ignore */ } } }, 60);
 }
-/** A refused call is rolled back and writes nothing, so (as on the server) it publishes no signal: drop the signals its partial writes queued. */
-function rolledBack() { dirty.clear(); persist(); }
+/** A refused call is rolled back and writes nothing, so (as on the server) it publishes no signal: drop the signals its partial writes queued, keep those queued before it started (`before`). */
+function rolledBack(before: Set<string>) { dirty.clear(); for (const t of before) dirty.add(t); persist(); }
 function emitAll(save = true) { for (const t of Object.keys(S)) dirty.add(t); if (save) persist(); notifyLater(); }
 // Test hook (end-to-end tests only): `window.__demoSignal(table)` publishes the signal of one source, as the server does when a colleague changes it.
 if (typeof window !== "undefined") (window as unknown as { __demoSignal?: (t: string) => void }).__demoSignal = (t) => emit(t);
@@ -938,12 +938,12 @@ const rpcs: Record<string, (a: any) => any> = {
     if (units.length > 20) throw new Error("VALIDATION: too many units");
     const g = units.length > 1 ? "G-" + Math.random().toString(16).slice(2, 10).toUpperCase() : null;
     const tables = ["reservations", "reservation_guests", "reservation_charges", "reservation_allocations", "rooms", "audit_events", "guest_profiles", "financial_vouchers", "reservation_nights"];
-    const snapshot = Object.fromEntries(tables.map((t) => [t, JSON.parse(JSON.stringify(T(t)))]));
+    const snapshot = Object.fromEntries(tables.map((t) => [t, JSON.parse(JSON.stringify(T(t)))])); const queued = new Set(dirty);
     try {
       const { units: _u, ...base } = p; void _u;
       const results = units.map((u) => lateAudit(createReservationUnit({ ...base, ...u }, g), u));
       return { ...results[0], ids: results.map((x) => x.id), internal_refs: results.map((x) => x.internal_ref), group_ref: g, units: units.length };
-    } catch (e) { for (const t of tables) S[t] = snapshot[t]; rolledBack(); throw e; }
+    } catch (e) { for (const t of tables) S[t] = snapshot[t]; rolledBack(queued); throw e; }
   },
   fn_reservation_group: ({ p_reservation }) => { const r = byId("reservations", p_reservation); if (!r || !r.group_ref || !myBranches().includes(r.branch_id)) return []; return T("reservations").filter((x) => x.group_ref === r.group_ref).map((x) => ({ id: x.id, internal_ref: x.internal_ref, status: x.status, room_number: roomNo(x.room_id), category_name: byId("room_categories", x.room_category_id)?.name_ar ?? null, check_in: x.check_in, check_out: x.check_out, adults: x.adults, companions: x.companions })).sort((a, b) => a.internal_ref.localeCompare(b.internal_ref)); },
 };
@@ -1760,7 +1760,7 @@ function addReview(branch: string, kind: string, entityType: string, entityId: s
   emit("review_items");
 }
 /** Runs a write as one unit: anything thrown restores the store as it was (a transaction rolled back). */
-function atomically<V>(fn: () => V): V { const snap = JSON.stringify(S); try { return fn(); } catch (e) { S = JSON.parse(snap); rolledBack(); throw e; } }
+function atomically<V>(fn: () => V): V { const snap = JSON.stringify(S); const queued = new Set(dirty); try { return fn(); } catch (e) { S = JSON.parse(snap); rolledBack(queued); throw e; } }
 
 // ---------------------------------------------------------------------------
 // invoices and the owner's review list (0036–0037): an invoice carries a SHARE of each line, so a line can be split over

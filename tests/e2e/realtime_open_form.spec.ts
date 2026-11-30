@@ -6,13 +6,29 @@
  */
 import { test, expect, openAllReservations } from "./fixtures";
 import type { Page } from "@playwright/test";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+
+/** The sources the pages really listen to: read from the deleteSignalScope("<source>") calls in src, so this list cannot drift from the code. */
+function listenedSources(dir = "src"): string[] {
+  const found = new Set<string>();
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) { for (const x of listenedSources(p)) found.add(x); continue; }
+    if (!/\.(ts|tsx)$/.test(name)) continue;
+    for (const m of readFileSync(p, "utf8").matchAll(/deleteSignalScope\("([a-z_]+)"\)/g)) found.add(m[1]);
+  }
+  return [...found].sort();
+}
 
 /** A colleague changes the hotel: the signal of every source arrives while the form is open. */
 async function colleagueChangesTheHotel(page: Page) {
-  await page.evaluate(() => {
+  const sources = listenedSources();
+  expect(sources.length).toBeGreaterThanOrEqual(9);   // a source dropped from the pages must not shrink this probe silently
+  await page.evaluate((list) => {
     const sig = (window as unknown as { __demoSignal: (t: string) => void }).__demoSignal;
-    for (const t of ["reservations", "reservation_guests", "rooms", "conversations", "tickets", "housekeeping_tasks", "financial_vouchers", "branches"]) sig(t);
-  });
+    for (const t of list) sig(t);
+  }, sources);
 }
 
 test("RT-FORM1 guest entry: what was typed survives a signal from another session", async ({ page, loginAs, go }) => {
