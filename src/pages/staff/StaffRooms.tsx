@@ -44,7 +44,7 @@ export default function StaffRooms() {
   const lic = useUnitLicenses();
   const { reload } = board;
   useEffect(() => {
-    const ch = supabase.channel("units-board").on("postgres_changes", { event: "*", schema: "public", table: "rooms", ...realtimeScope() }, () => reload()).on("postgres_changes", {event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("rooms")},()=>reload()).on("postgres_changes", { event: "*", schema: "public", table: "reservations", ...realtimeScope() }, () => reload()).on("postgres_changes", { event: "*", schema: "public", table: "housekeeping_tasks", ...realtimeScope() }, () => reload()).subscribe();
+    const ch = supabase.channel("units-board").on("postgres_changes", { event: "*", schema: "public", table: "rooms", ...realtimeScope() }, () => reload()).on("postgres_changes",{event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("rooms")},()=>reload()).on("postgres_changes", {event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("rooms")},()=>reload()).on("postgres_changes", { event: "*", schema: "public", table: "reservations", ...realtimeScope() }, () => reload()).on("postgres_changes", { event: "*", schema: "public", table: "housekeeping_tasks", ...realtimeScope() }, () => reload()).on("postgres_changes",{event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("housekeeping_tasks")},()=>reload()).subscribe();
     return () => { supabase.removeChannel(ch); };
   }, [reload]);
 

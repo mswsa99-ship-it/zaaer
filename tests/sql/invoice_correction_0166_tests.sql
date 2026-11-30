@@ -98,6 +98,10 @@ do $$ declare m1 text; begin
 end $$;
 insert into res select 'T4 in-place edit of an issued invoice refused with ISSUED_USE_CORRECTION, original unchanged',
   (select v from kv where k='edit_msg') like 'ISSUED_USE_CORRECTION%' and pg_temp.snap(pg_temp.t_id('inv1'))=(select v from kv where k='snap1'), (select v from kv where k='edit_msg');
+reset role;
+update invoices set e_invoice_ref='ORIGINAL-EINV-REF' where id=pg_temp.t_id('inv1');
+update kv set v=pg_temp.snap(pg_temp.t_id('inv1')) where k='snap1';
+set role authenticated;
 -- T5 POSITIVE correction of the bill-to name, no payment method given
 create temp table pos as select * from pg_temp.corr('a0000000-0000-0000-0000-000000000001', jsonb_build_object('invoice_id', pg_temp.t_id('inv1'), 'reason', 'اسم العميل خطأ', 'bill_to', jsonb_build_object('name','اسم صحيح')));
 grant all on pos to public;
@@ -107,6 +111,7 @@ insert into res select 'T6 original row byte-identical after the correction', pg
 insert into res select 'T7 credit note: doc_kind, linked to the original, full amounts, own number',
   exists (select 1 from invoices c, invoices o where c.id=((select j from pos)->>'credit_note_id')::uuid and o.id=pg_temp.t_id('inv1') and c.doc_kind='credit_note' and c.credit_note_of=o.id
           and c.total_halalas=o.total_halalas and c.subtotal_halalas=o.subtotal_halalas and c.tax_halalas=o.tax_halalas and c.number<>o.number), '';
+insert into res select 'T7b credit note never copies original electronic reference',exists(select 1 from invoices c where c.id=((select j from pos)->>'credit_note_id')::uuid and c.e_invoice_ref is null) and (select e_invoice_ref from invoices where id=pg_temp.t_id('inv1'))='ORIGINAL-EINV-REF','';
 insert into res select 'T8 replacement: new number, linked to the original, corrected bill-to, still issued',
   exists (select 1 from invoices x, invoices o where x.id=((select j from pos)->>'id')::uuid and o.id=pg_temp.t_id('inv1') and x.replaces_invoice_id=o.id and x.doc_kind='invoice'
           and x.status='issued' and x.number<>o.number and x.bill_to->>'name'='اسم صحيح' and x.total_halalas=o.total_halalas and x.credit_note_of is null), '';

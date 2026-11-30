@@ -127,7 +127,7 @@ export default function Tickets() {
     const ch = supabase
       .channel("tickets-rt")
       .on("postgres_changes", { event: "*", schema: "public", table: "human_handoff_tickets", ...realtimeScope() }, () => load()).on("postgres_changes", {event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("human_handoff_tickets")},()=>load())
-      .on("postgres_changes", { event: "*", schema: "public", table: "maintenance_tickets", ...realtimeScope() }, () => load())
+      .on("postgres_changes", { event: "*", schema: "public", table: "maintenance_tickets", ...realtimeScope() }, () => load()).on("postgres_changes",{event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("maintenance_tickets")},()=>load())
       .subscribe();
     return () => { supabase.removeChannel(ch); };
   }, [load]);

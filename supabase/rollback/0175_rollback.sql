@@ -3,23 +3,41 @@
 begin;
 drop policy if exists rt_operator_select_reservations on public.reservations;
 drop trigger if exists zz_rt_delete_signal on public.reservations;
+drop trigger if exists zz_rt_insert_signal on public.reservations;
+drop trigger if exists zz_rt_update_signal on public.reservations;
 drop policy if exists rt_operator_select_rooms on public.rooms;
 drop trigger if exists zz_rt_delete_signal on public.rooms;
+drop trigger if exists zz_rt_insert_signal on public.rooms;
+drop trigger if exists zz_rt_update_signal on public.rooms;
 drop policy if exists rt_operator_select_conversations on public.conversations;
 drop trigger if exists zz_rt_delete_signal on public.conversations;
+drop trigger if exists zz_rt_insert_signal on public.conversations;
+drop trigger if exists zz_rt_update_signal on public.conversations;
 drop policy if exists rt_operator_select_conversation_messages on public.conversation_messages;
 drop trigger if exists zz_rt_delete_signal on public.conversation_messages;
+drop trigger if exists zz_rt_insert_signal on public.conversation_messages;
+drop trigger if exists zz_rt_update_signal on public.conversation_messages;
 drop policy if exists rt_operator_select_human_handoff_tickets on public.human_handoff_tickets;
 drop trigger if exists zz_rt_delete_signal on public.human_handoff_tickets;
+drop trigger if exists zz_rt_insert_signal on public.human_handoff_tickets;
+drop trigger if exists zz_rt_update_signal on public.human_handoff_tickets;
 drop policy if exists rt_operator_select_maintenance_tickets on public.maintenance_tickets;
 drop trigger if exists zz_rt_delete_signal on public.maintenance_tickets;
+drop trigger if exists zz_rt_insert_signal on public.maintenance_tickets;
+drop trigger if exists zz_rt_update_signal on public.maintenance_tickets;
 drop policy if exists rt_operator_select_housekeeping_tasks on public.housekeeping_tasks;
 drop trigger if exists zz_rt_delete_signal on public.housekeeping_tasks;
+drop trigger if exists zz_rt_insert_signal on public.housekeeping_tasks;
+drop trigger if exists zz_rt_update_signal on public.housekeeping_tasks;
 drop policy if exists rt_operator_select_financial_vouchers on public.financial_vouchers;
 drop trigger if exists zz_rt_delete_signal on public.financial_vouchers;
+drop trigger if exists zz_rt_insert_signal on public.financial_vouchers;
+drop trigger if exists zz_rt_update_signal on public.financial_vouchers;
 drop policy if exists rt_operator_select_realtime_deletes on public.realtime_deletes;
 drop policy if exists rt_operator_select_branches on public.branches;
 drop trigger if exists zz_rt_delete_signal on public.branches;
+drop trigger if exists zz_rt_insert_signal on public.branches;
+drop trigger if exists zz_rt_update_signal on public.branches;
 CREATE OR REPLACE FUNCTION public.fn_hotel_exit_tables()
  RETURNS TABLE(table_name text, seq integer, retained boolean)
  LANGUAGE plpgsql

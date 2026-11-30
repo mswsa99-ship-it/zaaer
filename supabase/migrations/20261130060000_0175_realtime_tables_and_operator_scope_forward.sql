@@ -6,7 +6,7 @@ end $$;
 -- rebuilt on the replacement 0167 identity (staff_profiles.is_system hidden owner row, platform_operators.is_active, fn_session_alive) instead of
 -- platform_operator_entries / is_platform_synthetic, which do not exist. It does not redefine any 0167 function and does not reuse timestamp 20261129160000.
 --
--- What differs from the lost 0168, and nothing else:
+-- Reconstructed differences from the lost 0168:
 --  1. fn_rt_operator_orgs() reads a new explicit table, platform_operator_realtime_entries (operator, hotel, entered_at, left_at), not the request header:
 --     Realtime evaluates row policies with the user's token only and never sees x-operator-hotel. The client records an entry with
 --     fn_operator_realtime_enter(org) after fn_operator_enter(org), and ends it with fn_operator_realtime_leave(org) (null = every hotel).
@@ -190,19 +190,20 @@ begin
   execute format('drop policy if exists %I on %I','rt_operator_select_'||t,t);
   execute format('create policy %I on %I for select to authenticated using (organization_id in (select fn_rt_operator_orgs()))','rt_operator_select_'||t,t);
  end loop;
- -- Supabase hosts have the publication; a plain Postgres (the test database) does not and has nothing to publish to.
+ -- Publish only content-free invalidation rows, never business-table payloads.
  if exists (select 1 from pg_publication where pubname='supabase_realtime') then
-
-  -- Realtime does not apply row policies to DELETE events: every subscriber would learn the id and time of a row deleted in ANY hotel.
-  -- Only inserts and updates are published (tested on the isolated project: inserts and updates still arrive, deletes are not delivered).
-  -- The assertion above bounds the publication-wide change; a delete is no longer pushed, the screens refresh on their next event or load.
   alter publication supabase_realtime set (publish = 'insert, update');
-  foreach t in array array['reservations','rooms','conversations','conversation_messages','human_handoff_tickets','maintenance_tickets','housekeeping_tasks','financial_vouchers','realtime_deletes','branches'] loop
-   if not exists (select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename=t) then
-    execute format('alter publication supabase_realtime add table public.%I',t);
-   end if;
-  end loop;
+  alter publication supabase_realtime set table public.realtime_deletes;
  end if;
+end $$;
+
+-- The same content-free invalidation covers INSERT/UPDATE. Transition aliases intentionally match the existing signal functions.
+do $$ declare t text; f text; begin
+ foreach t in array array['reservations','rooms','conversations','conversation_messages','human_handoff_tickets','maintenance_tickets','housekeeping_tasks','financial_vouchers','branches'] loop
+  f:=case t when 'branches' then 'fn_rt_branch_delete_signal' when 'conversation_messages' then 'fn_rt_message_delete_signal' else 'fn_rt_delete_signal' end;
+  execute format('create trigger zz_rt_insert_signal after insert on public.%I referencing new table as ot for each statement execute function %I()',t,f);
+  execute format('create trigger zz_rt_update_signal after update on public.%I referencing new table as ot for each statement execute function %I()',t,f);
+ end loop;
 end $$;
 
 -- ---------------------------------------------------------------------------

@@ -30,6 +30,7 @@ begin
  select id into b from branches where organization_id=o limit 1;
  delete from realtime_deletes;
  insert into human_handoff_tickets(organization_id,branch_id,kind,details) select o,b,'assistance','{}' from generate_series(1,3);
+ delete from realtime_deletes;
  delete from human_handoff_tickets where organization_id=o and kind='assistance';
  select count(*) into n from realtime_deletes where organization_id=o and source='human_handoff_tickets' and branch_id is not distinct from b;
  insert into rd_res values('RD5 a 3-row delete in one statement writes exactly one signal', n=1, n::text);
@@ -48,7 +49,7 @@ begin
  delete from human_handoff_tickets where organization_id=o and kind='assistance';
  select count(*) into n from realtime_deletes where created_at < now()-interval '1 day';
  select count(*) into c from realtime_deletes where created_at >= now()-interval '1 day';
- insert into rd_res values('RD7 old signals are removed in a bounded batch (200), recent ones kept (the seeded one plus this statement own signal)', n=300 and c=2, n||'/'||c);
+ insert into rd_res values('RD7 old signals are removed in a bounded batch (200), recent ones kept (seeded plus insert and delete signals; 200 cleaned each statement)', n=100 and c=3, n||'/'||c);
 end $$;
 select case when ok then 'PASS' else 'FAIL' end as r, name, detail from rd_res order by name;
 do $$ begin if exists(select 1 from rd_res where not ok) then raise exception 'realtime delete signal tests failed'; end if; end $$;

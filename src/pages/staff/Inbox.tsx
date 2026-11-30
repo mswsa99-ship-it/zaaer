@@ -97,6 +97,7 @@ export default function Inbox() {
         loadConversations();
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "conversations", ...realtimeScope() }, () => loadConversations()).on("postgres_changes", {event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("conversations")},()=>loadConversations())
+      .on("postgres_changes", {event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("conversation_messages")},()=>{loadConversations();if(selected)loadMessages(selected);})
       .subscribe();
     // 0052: conversations are read by column (no guest token), so the list also refreshes on a timer in case a live
     // change of that table does not arrive

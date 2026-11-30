@@ -15,8 +15,7 @@
 --     invoices: status issued, doc_kind invoice, no credit note. Before this a credit note (an issued row with positive
 --     amounts) was counted as invoiced.
 --   * A trigger makes the rows of invoices immutable once written (only e_invoice_ref may be set once, from null).
--- Not decided here (kept as in develop 49cb24c): plain cancellation of an issued invoice that was not corrected (the user's originals
--- settle edit = credit note + replacement, not a cancellation with no replacement), the e-invoicing reporting itself
+-- Not decided here (kept as in develop 49cb24c): plain cancellation of an issued invoice that was not corrected (owner policy still open), the e-invoicing reporting itself
 -- (no Fatoora integration), standard/simplified split, buyer VAT/address. This is not a claim of full ZATCA compliance.
 do $pre$ begin
   if to_regprocedure('public.fn_staff_edit_invoice(jsonb)') is null or to_regprocedure('public.fn_cancel_invoice__impl(uuid,text)') is null
@@ -406,7 +405,6 @@ declare inv invoices%rowtype; r reservations%rowtype; cn invoices%rowtype; rep i
         recompute boolean := coalesce((p->>'recompute')::boolean, false) or nullif(p->>'from', '') is not null or nullif(p->>'to', '') is not null;
 begin
   -- the correction contains a credit note, so it needs the authority of the credit note (owner or manager, the payments page right)
-  -- AND the old edit capability: never wider than either of the two routes it replaces
   -- Authority (LOCAL CANDIDATE, pending the policy decision): the correction contains a cancellation of an issued voucher.
   -- Individual mode (fn_user_access_mode(), an ENABLED page-access row; a disabled row is legacy): the delegated page action decides, /staff/payments delete, no stored-role test.
   -- Legacy mode (no row): the role template owner/manager (the credit-note and cancel route role), the page gate falls back to true.
@@ -469,7 +467,7 @@ begin
                        subtotal_halalas, tax_halalas, total_halalas, issued_by, updated_by, doc_kind, credit_note_of, e_invoice_ref)
   values (inv.organization_id, inv.branch_id, inv.reservation_id, fn_next_document_number(inv.organization_id, 'invoice', 'INV'),
           inv.period_from, inv.period_to, inv.scope, 'credit_note', inv.bill_to, inv.snapshot,
-          inv.subtotal_halalas, inv.tax_halalas, inv.total_halalas, fn_staff_id(), fn_staff_id(), 'credit_note', inv.id, inv.e_invoice_ref)
+          inv.subtotal_halalas, inv.tax_halalas, inv.total_halalas, fn_staff_id(), fn_staff_id(), 'credit_note', inv.id, null)
   returning * into cn;
   -- 2. the replacement: a new number, linked to the original
   insert into invoices(organization_id, branch_id, reservation_id, number, period_from, period_to, scope, origin, bill_to, snapshot,

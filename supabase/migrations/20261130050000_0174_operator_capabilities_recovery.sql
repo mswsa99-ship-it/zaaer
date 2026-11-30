@@ -50,6 +50,7 @@ begin
  if fn_operator_hotel() is null then raise exception 'FORBIDDEN: operator hotel scope required' using errcode='42501'; end if;
  select * into s from staff_profiles where id=p_staff and organization_id=fn_operator_hotel() and not is_system for update;
  if not found then raise exception 'NOT_FOUND'; end if;
+ if s.role='owner' then raise exception 'FORBIDDEN: owner login requires owner-controlled recovery' using errcode='42501'; end if;
  if s.auth_user_id is not null and s.auth_user_id=auth.uid() then raise exception 'SELF_TARGET'; end if;
  if length(e)>254 or e !~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$' then raise exception 'VALIDATION: email'; end if;
  if lower(s.email)=e then
@@ -66,7 +67,7 @@ begin
  if s.auth_user_id is not null then perform fn_end_sessions(s.auth_user_id); end if;
  insert into platform_email_sync(staff_id,organization_id,initiated_by,old_email) values(s.id,s.organization_id,auth.uid(),old)
    on conflict (staff_id) do update set attempts=0,state='open',closed_at=null,initiated_by=auth.uid(),since=now(),old_email=old;
- perform fn_platform_audit(fn_operator_hotel(),'operator.staff_email_changed',null,jsonb_build_object('staff_id',s.id,'old_email',old,'new_email',e,'initiated_by',auth.uid()));
+ perform fn_platform_audit(fn_operator_hotel(),'operator.staff_email_changed',null,jsonb_build_object('staff_id',s.id,'initiated_by',auth.uid()));
  return jsonb_build_object('staff_id',s.id,'auth_user_id',s.auth_user_id,'email',e,'changed',true);
 end $$;
 revoke all on function fn_platform_staff_email_set(uuid,text) from public,anon;
@@ -115,6 +116,7 @@ begin
  if fn_operator_hotel() is null then raise exception 'FORBIDDEN: operator hotel scope required' using errcode='42501'; end if;
  select * into s from staff_profiles where id=p_staff and organization_id=fn_operator_hotel() and not is_system for update;
  if not found then raise exception 'NOT_FOUND'; end if;
+ if s.role='owner' then raise exception 'FORBIDDEN: owner login requires owner-controlled recovery' using errcode='42501'; end if;
  select * into y from platform_email_sync where staff_id=s.id;
  select email into a from auth.users where id=s.auth_user_id;
  scope:='force';
@@ -124,7 +126,7 @@ begin
  if s.auth_user_id is null or lower(coalesce(a,''))=lower(s.email) then return jsonb_build_object('repair',false,'in_sync',true); end if;
  insert into platform_email_sync(staff_id,organization_id,initiated_by,old_email) values(s.id,s.organization_id,auth.uid(),coalesce(a,''))
    on conflict (staff_id) do update set state='open',closed_at=null,attempts=0;
- perform fn_platform_audit(fn_operator_hotel(),'operator.staff_email_repair',null,jsonb_build_object('staff_id',s.id,'auth_email_found',a,'profile_email',s.email,'scope',scope,'forced',coalesce(p_force,false),'repaired_by',auth.uid()));
+ perform fn_platform_audit(fn_operator_hotel(),'operator.staff_email_repair',null,jsonb_build_object('staff_id',s.id,'scope',scope,'forced',coalesce(p_force,false),'repaired_by',auth.uid()));
  return jsonb_build_object('repair',true,'scope',scope);
 end $$;
 revoke all on function fn_platform_staff_email_repair_begin(uuid,boolean) from public,anon;

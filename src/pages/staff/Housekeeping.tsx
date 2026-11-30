@@ -68,7 +68,7 @@ export default function Housekeeping() {
   const [inspect, setInspect] = useState<Task | null>(null); const [inspResult, setInspResult] = useState<"ok" | "notes">("ok"); const [inspNotes, setInspNotes] = useState(""); const [inspSuggested, setInspSuggested] = useState<number | null>(null);
   const { reload } = hk;
   useEffect(() => {
-    const ch = supabase.channel("hk-rt").on("postgres_changes", { event: "*", schema: "public", table: "housekeeping_tasks", ...realtimeScope() }, () => reload()).on("postgres_changes", {event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("housekeeping_tasks")},()=>reload()).on("postgres_changes", { event: "*", schema: "public", table: "rooms", ...realtimeScope() }, () => reload()).subscribe();
+    const ch = supabase.channel("hk-rt").on("postgres_changes", { event: "*", schema: "public", table: "housekeeping_tasks", ...realtimeScope() }, () => reload()).on("postgres_changes",{event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("housekeeping_tasks")},()=>reload()).on("postgres_changes", {event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("housekeeping_tasks")},()=>reload()).on("postgres_changes", { event: "*", schema: "public", table: "rooms", ...realtimeScope() }, () => reload()).on("postgres_changes",{event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("rooms")},()=>reload()).subscribe();
     return () => { supabase.removeChannel(ch); };
   }, [reload]);
 
