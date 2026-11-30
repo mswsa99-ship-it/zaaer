@@ -169,7 +169,7 @@ end $$;
 reset role;
 insert into rf_res select 'RF19b unlinked owner row still unlinked',(select auth_user_id is null from staff_profiles where id='17500000-0000-0000-0000-000000000077');
 reset role;
-insert into rf_res select 'RF15 staff_profiles, memberships, page access and drafts unchanged after all operator direct writes', (select sp from rf_h)=(select md5(string_agg(t::text,'|' order by id)) from staff_profiles t) and (select bm from rf_h)=(select md5(string_agg(t::text,'|' order by staff_id,branch_id)) from branch_memberships t) and (select pa from rf_h) is not distinct from (select md5(string_agg(t::text,'|' order by staff_id)) from staff_page_access t) and (select pd from rf_h) is not distinct from (select md5(string_agg(t::text,'|' order by staff_id)) from staff_permission_drafts t);
+insert into rf_res select 'RF15 staff_profiles, memberships, page access and drafts unchanged after all operator direct writes', (select sp from rf_h) is not distinct from (select md5(string_agg(t::text,'|' order by id)) from staff_profiles t) and (select bm from rf_h) is not distinct from (select md5(string_agg(t::text,'|' order by staff_id,branch_id)) from branch_memberships t) and (select pa from rf_h) is not distinct from (select md5(string_agg(t::text,'|' order by staff_id)) from staff_page_access t) and (select pd from rf_h) is not distinct from (select md5(string_agg(t::text,'|' order by staff_id)) from staff_permission_drafts t);
 select case when ok then 'PASS' else 'FAIL' end as result,name from rf_res;
 do $$ begin if exists(select 1 from rf_res where ok is not true) or (select count(*) from rf_res)<>51 then raise exception 'RT FENCE FAILED';end if;end $$;
 rollback;
