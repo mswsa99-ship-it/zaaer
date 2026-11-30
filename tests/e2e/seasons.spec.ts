@@ -19,13 +19,16 @@ async function shot(page: Page, project: string, name: string) {
 test.describe("season templates (bounded APPLY-only v1)", () => {
   test("create, preview, apply with skip, then overwrite: the calendar ends exactly as the equivalent manual edit", async ({ page, loginAs, go }, testInfo) => {
     const t = riyadhToday();
-    const from = plus(t, 7), to = plus(t, 9);
+    // three nights that avoid the demo's dearer Thursday/Friday nights (seeded at another price, so they would add conflicts):
+    // the first Saturday, Sunday or Monday at least a week out, so the counts below hold on any weekday the suite runs
+    let off = 7; while (![6, 0, 1].includes(new Date(`${plus(t, off)}T00:00:00Z`).getUTCDay())) off++;
+    const from = plus(t, off), to = plus(t, off + 2);
     await loginAs("manager");
     await go("/admin/rates");
     await expect(page.getByTestId("rates-grid")).toBeVisible();
 
     // a manual price on the middle night: the season's only conflict
-    await page.getByRole("button", { name: new RegExp(`^${TYPE} سعر النظام ${plus(t, 8)}`) }).click();
+    await page.getByRole("button", { name: new RegExp(`^${TYPE} سعر النظام ${plus(t, off + 1)}`) }).click();
     await page.getByTestId("rates-edit-selected").click();
     let dlg = page.getByRole("dialog");
     await dlg.getByLabel("السعر لليلة").fill("400");
@@ -50,7 +53,7 @@ test.describe("season templates (bounded APPLY-only v1)", () => {
 
     // the template alone changed nothing: the middle night still carries the manual price
     await page.getByTestId("rates-mode-prices").click();
-    await expect(page.getByRole("button", { name: new RegExp(`^${TYPE} سعر النظام ${plus(t, 8)}`) })).toHaveText("400");
+    await expect(page.getByRole("button", { name: new RegExp(`^${TYPE} سعر النظام ${plus(t, off + 1)}`) })).toHaveText("400");
     await page.getByTestId("rates-mode-seasons").click();
 
     // preview: two nights would change, the manual one is a conflict
@@ -71,7 +74,7 @@ test.describe("season templates (bounded APPLY-only v1)", () => {
     // the two free nights carry the season price; the manual night was kept
     await page.getByTestId("rates-mode-prices").click();
     await expect(page.getByRole("button", { name: new RegExp(`^${TYPE} سعر النظام ${from}`) })).toHaveText("250");
-    await expect(page.getByRole("button", { name: new RegExp(`^${TYPE} سعر النظام ${plus(t, 8)}`) })).toHaveText("400");
+    await expect(page.getByRole("button", { name: new RegExp(`^${TYPE} سعر النظام ${plus(t, off + 1)}`) })).toHaveText("400");
     await expect(page.getByRole("button", { name: new RegExp(`^${TYPE} سعر النظام ${to}`) })).toHaveText("250");
 
     // overwrite, chosen explicitly this run: the manual price is replaced
@@ -87,7 +90,7 @@ test.describe("season templates (bounded APPLY-only v1)", () => {
     await expect(dlg).toBeHidden();
     await expect(page.getByText(/طُبِّق الموسم «موسم الاختبار»: كُتبت 1 خانة/)).toBeVisible();
     await page.getByTestId("rates-mode-prices").click();
-    await expect(page.getByRole("button", { name: new RegExp(`^${TYPE} سعر النظام ${plus(t, 8)}`) })).toHaveText("250");
+    await expect(page.getByRole("button", { name: new RegExp(`^${TYPE} سعر النظام ${plus(t, off + 1)}`) })).toHaveText("250");
     await shot(page, testInfo.project.name, "05-overwritten");
   });
 

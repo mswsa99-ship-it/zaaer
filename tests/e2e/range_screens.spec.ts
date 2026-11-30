@@ -4,6 +4,10 @@ import { test, expect } from "./fixtures";
 async function pickRange(page: import("@playwright/test").Page, name: RegExp, a: number, b: number | null) {
   await page.getByRole("button", { name }).first().click();
   const days = page.locator("[data-day]:not([disabled])");
+  // the picker opens on the current month and only allows days up to today: in the first days of a month there are not enough
+  // enabled days, so go back one month (every day there is enabled) instead of assuming the month is already long enough
+  const need = Math.max(a, b ?? 0) + 1;
+  if ((await days.count()) < need) await page.getByRole("dialog").getByRole("button", { name: "الشهر السابق" }).click();
   await days.nth(a).click();
   if (b != null) await days.nth(b).click();
   await page.getByRole("button", { name: "موافق" }).click();
