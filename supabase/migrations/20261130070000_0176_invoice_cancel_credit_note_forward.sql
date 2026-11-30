@@ -13,7 +13,16 @@ CREATE OR REPLACE FUNCTION public.fn_cancel_invoice__impl(p_invoice uuid, p_reas
 AS $function$
 declare inv invoices%rowtype; r reservations%rowtype; cn invoices%rowtype;
 begin
-  perform fn_require_role('owner','manager');
+  -- Same authority as the correction (owner decision, 30 Nov 2026): the payments delete permission governs both. The owner always passes.
+  -- Individual mode: the delegated /staff/payments delete decides, no stored-role test. Legacy mode: owner or manager.
+  if fn_current_role() = 'owner' then null;
+  elsif fn_user_access_mode() = 'individual' then
+    perform fn_require_user_page('/staff/payments', 'delete');
+  elsif fn_user_access_mode() = 'legacy' then
+    perform fn_require_role('owner', 'manager');
+  else
+    raise exception 'FORBIDDEN: active staff required' using errcode = '42501';
+  end if;
   if coalesce(trim(p_reason),'')='' then raise exception 'VALIDATION: reason'; end if;
   select * into inv from invoices where id=p_invoice;
   if not found then raise exception 'NOT_FOUND'; end if;
