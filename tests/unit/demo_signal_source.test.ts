@@ -9,8 +9,9 @@ describe("demo realtime signal listeners", () => {
   it("the units board and key-box alert signal (source rooms) maps to the rooms table", () => {
     expect(signalSourceTable({ table: "realtime_deletes", ...deleteSignalScope("rooms") })).toBe("rooms");
   });
-  it("other sources stay unwired in the demo (they never fire)", () => {
-    expect(signalSourceTable({ table: "realtime_deletes", ...deleteSignalScope("reservations") })).toBe("realtime_deletes");
+  it("every staff-scoped source maps to its own table", () => {
+    for (const t of ["reservations", "conversations", "tickets", "housekeeping_tasks", "vouchers", "branches"])
+      expect(signalSourceTable({ table: "realtime_deletes", ...deleteSignalScope(t) })).toBe(t);
   });
   it("an operator-scoped filter or one with extra clauses never fires and never leaks clauses into a table name", () => {
     expect(signalSourceTable({ table: "realtime_deletes", filter: "organization_id=eq.x" })).toBe("realtime_deletes");

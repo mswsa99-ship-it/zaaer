@@ -124,7 +124,9 @@ export function BranchProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!scope) return;
     const token = ++reqRef.current;
-    setState((s) => ({ ...s, loading: true, error: null }));
+    // a refresh of a scope already on screen (a branch changed, a signal, reconnect) keeps the page: only a new scope shows the loading state,
+    // so an open form or dialog is not unmounted by someone else's change
+    setState((s) => (s.scope === scope ? { ...s, error: null } : { ...s, loading: true, error: null }));
     (userId ? loadStaffBranches() : loadGuestBranches()).then((r) => {
       if (token !== reqRef.current) return; // a newer request (sign-in/out, reload) superseded this one
       setState({ scope, branches: r.branches, loading: false, error: r.error });

@@ -65,18 +65,18 @@ let emitTimer: number | null = null; const dirty = new Set<string>();
 export function signalSourceTable(f: { table: string; filter?: string }): string {
   if (f.table !== "realtime_deletes") return f.table;
   const m = /^source=eq\.([^,&]+)$/.exec(f.filter ?? "");
-  // Only the units board and the key-box alert are mirrored. Wiring every page's signal into the demo made several forms
-  // (guest entry, stay restrictions) reload mid-edit in the demo suite; those pages keep their previous demo behaviour,
-  // and the real signal path for all sources is covered by the hosted Realtime gate, not by the demo.
-  return m && DEMO_LIVE_SIGNAL_SOURCES.includes(m[1]) ? m[1] : f.table;
+  return m ? m[1] : f.table;   // staff-scoped signal: fires when the demo changes the named source table
 }
-const DEMO_LIVE_SIGNAL_SOURCES = ["rooms"];
 function emit(table: string) { dirty.add(table); persist(); notifyLater(); }
 function notifyLater() {
   if (emitTimer) return;
   emitTimer = window.setTimeout(() => { emitTimer = null; const tables = [...dirty]; dirty.clear(); for (const l of listeners) if (l.table === "*" || tables.includes(l.table)) { try { l.cb(); } catch { /* ignore */ } } }, 60);
 }
+/** A refused call is rolled back and writes nothing, so (as on the server) it publishes no signal: drop the signals its partial writes queued. */
+function rolledBack() { dirty.clear(); persist(); }
 function emitAll(save = true) { for (const t of Object.keys(S)) dirty.add(t); if (save) persist(); notifyLater(); }
+// Test hook (end-to-end tests only): `window.__demoSignal(table)` publishes the signal of one source, as the server does when a colleague changes it.
+if (typeof window !== "undefined") (window as unknown as { __demoSignal?: (t: string) => void }).__demoSignal = (t) => emit(t);
 // two tabs of the demo see each other's changes: a store another tab wrote is adopted here as it is (an owner's forced
 // sign-out in one tab reaches the person's own tab on its next request, as fn_session_ok does on the server)
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
@@ -943,7 +943,7 @@ const rpcs: Record<string, (a: any) => any> = {
       const { units: _u, ...base } = p; void _u;
       const results = units.map((u) => lateAudit(createReservationUnit({ ...base, ...u }, g), u));
       return { ...results[0], ids: results.map((x) => x.id), internal_refs: results.map((x) => x.internal_ref), group_ref: g, units: units.length };
-    } catch (e) { for (const t of tables) S[t] = snapshot[t]; emitAll(); throw e; }
+    } catch (e) { for (const t of tables) S[t] = snapshot[t]; rolledBack(); throw e; }
   },
   fn_reservation_group: ({ p_reservation }) => { const r = byId("reservations", p_reservation); if (!r || !r.group_ref || !myBranches().includes(r.branch_id)) return []; return T("reservations").filter((x) => x.group_ref === r.group_ref).map((x) => ({ id: x.id, internal_ref: x.internal_ref, status: x.status, room_number: roomNo(x.room_id), category_name: byId("room_categories", x.room_category_id)?.name_ar ?? null, check_in: x.check_in, check_out: x.check_out, adults: x.adults, companions: x.companions })).sort((a, b) => a.internal_ref.localeCompare(b.internal_ref)); },
 };
@@ -1760,7 +1760,7 @@ function addReview(branch: string, kind: string, entityType: string, entityId: s
   emit("review_items");
 }
 /** Runs a write as one unit: anything thrown restores the store as it was (a transaction rolled back). */
-function atomically<V>(fn: () => V): V { const snap = JSON.stringify(S); try { return fn(); } catch (e) { S = JSON.parse(snap); emitAll(); throw e; } }
+function atomically<V>(fn: () => V): V { const snap = JSON.stringify(S); try { return fn(); } catch (e) { S = JSON.parse(snap); rolledBack(); throw e; } }
 
 // ---------------------------------------------------------------------------
 // invoices and the owner's review list (0036–0037): an invoice carries a SHARE of each line, so a line can be split over
