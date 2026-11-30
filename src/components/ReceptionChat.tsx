@@ -68,14 +68,21 @@ export default function ReceptionChat({ embedded = false }: { embedded?: boolean
   const previousScope = useRef(keys.scope);
   useEffect(() => { if (previousScope.current !== keys.scope) { previousScope.current = keys.scope; resetConversation(); } }, [keys.scope]);
 
-  // Supervisor replies after a hand-off arrive live
+  // The admin assistant reads scoped supervisor replies, never a raw business-table Realtime payload.
+  // The guest website does not expose this component; unprivileged/token-less callers remain subject to existing message RLS.
   useEffect(() => {
     if (!conversationId || !status.handedOff) return;
-    const ch = supabase.channel(`guest-conv-${conversationId}`).on("postgres_changes", { event: "INSERT", schema: "public", table: "conversation_messages", filter: `conversation_id=eq.${conversationId}` }, (p) => {
-      const row = p.new as { sender: string; content: string };
-      if (row.sender === "supervisor") setMessages((m) => [...m, { id: crypto.randomUUID(), sender: "assistant", content: "موظف الاستقبال: " + row.content }]);
-    }).subscribe();
-    return () => { supabase.removeChannel(ch); };
+    let alive=true; const seen=new Set<string>();
+    const poll=async()=>{
+      const {data,error}=await supabase.from("conversation_messages").select("id,sender,content,created_at")
+        .eq("conversation_id",conversationId).eq("sender","supervisor").order("created_at",{ascending:true}).limit(100);
+      if(!alive||error||!data)return;
+      const fresh=(data as {id:string;content:string}[]).filter(row=>!seen.has(row.id));
+      fresh.forEach(row=>seen.add(row.id));
+      if(fresh.length)setMessages(m=>[...m,...fresh.map(row=>({id:row.id,sender:"assistant" as const,content:"موظف الاستقبال: "+row.content}))]);
+    };
+    void poll(); const timer=setInterval(()=>void poll(),20000);
+    return()=>{alive=false;clearInterval(timer);};
   }, [conversationId, status.handedOff]);
 
   async function send(text: string) {

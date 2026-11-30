@@ -22,7 +22,7 @@ begin
  insert into rd_res values('RD2 the signal rule lists the same pages as each source staff policy', bad = '', bad);
  -- API roles cannot write signals or call the trigger function
  insert into rd_res values('RD3 no API role can insert, update or delete a signal', not has_table_privilege('authenticated','realtime_deletes','insert') and not has_table_privilege('authenticated','realtime_deletes','delete') and not has_table_privilege('anon','realtime_deletes','select') and not has_function_privilege('authenticated','fn_rt_delete_signal()','execute'), '');
- insert into rd_res values('RD4 only inserts and updates are published when the publication exists', not exists(select 1 from pg_publication where pubname='supabase_realtime' and pubdelete), '');
+ insert into rd_res values('RD4 only content-free signal table is published, inserts/updates only', not exists(select 1 from pg_publication where pubname='supabase_realtime' and (pubdelete or pubtruncate)) and not exists(select 1 from pg_publication_tables where pubname='supabase_realtime' and (schemaname<>'public' or tablename<>'realtime_deletes')), '');
 end $$;
 -- behaviour: one statement deleting 3 rows of one branch writes ONE signal with no business id; a replica-role session still signals
 do $$ declare o uuid := '00000000-0000-0000-0000-000000000001'; b uuid; n int; c int;
@@ -50,6 +50,18 @@ begin
  select count(*) into n from realtime_deletes where created_at < now()-interval '1 day';
  select count(*) into c from realtime_deletes where created_at >= now()-interval '1 day';
  insert into rd_res values('RD7 old signals are removed in a bounded batch (200), recent ones kept (seeded plus insert and delete signals; 200 cleaned each statement)', n=100 and c=3, n||'/'||c);
+end $$;
+-- Burst inserts invalidate once per statement, not per business row; reload SELECT emits nothing.
+do $$ declare o uuid := '00000000-0000-0000-0000-000000000001'; b uuid; n int; begin
+ select id into b from branches where organization_id=o limit 1;
+ delete from realtime_deletes;
+ insert into human_handoff_tickets(organization_id,branch_id,kind,details) select o,b,'assistance','{}' from generate_series(1,100);
+ select count(*) into n from realtime_deletes where source='human_handoff_tickets';
+ insert into rd_res values('RD8 100-row insert emits one content-free signal',n=1,n::text);
+ perform count(*) from human_handoff_tickets where organization_id=o;
+ insert into rd_res select 'RD9 SELECT reload emits no extra signal',count(*)=n,count(*)::text from realtime_deletes where source='human_handoff_tickets';
+ update human_handoff_tickets set details='{"checked":true}' where organization_id=o and kind='assistance';
+ insert into rd_res select 'RD10 bulk UPDATE emits one more signal',count(*)=n+1,count(*)::text from realtime_deletes where source='human_handoff_tickets';
 end $$;
 select case when ok then 'PASS' else 'FAIL' end as r, name, detail from rd_res order by name;
 do $$ begin if exists(select 1 from rd_res where not ok) then raise exception 'realtime delete signal tests failed'; end if; end $$;
