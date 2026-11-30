@@ -6,14 +6,15 @@ describe("demo realtime signal listeners", () => {
   it("a plain table listener keeps its table", () => {
     expect(signalSourceTable({ table: "rooms" })).toBe("rooms");
   });
-  it("a staff signal listener maps to its source table", () => {
+  it("the units board and key-box alert signal (source rooms) maps to the rooms table", () => {
     expect(signalSourceTable({ table: "realtime_deletes", ...deleteSignalScope("rooms") })).toBe("rooms");
   });
-  it("an operator-scoped signal (organization filter) fires on any change", () => {
-    expect(signalSourceTable({ table: "realtime_deletes", filter: "organization_id=eq.x" })).toBe("*");
+  it("other sources stay unwired in the demo (they never fire)", () => {
+    expect(signalSourceTable({ table: "realtime_deletes", ...deleteSignalScope("reservations") })).toBe("realtime_deletes");
   });
-  it("a filter with extra clauses does not leak them into the table name", () => {
-    expect(signalSourceTable({ table: "realtime_deletes", filter: "source=eq.rooms,organization_id=eq.x" })).toBe("*");
-    expect(signalSourceTable({ table: "realtime_deletes", filter: "source=eq.rooms&x=1" })).toBe("*");
+  it("an operator-scoped filter or one with extra clauses never fires and never leaks clauses into a table name", () => {
+    expect(signalSourceTable({ table: "realtime_deletes", filter: "organization_id=eq.x" })).toBe("realtime_deletes");
+    expect(signalSourceTable({ table: "realtime_deletes", filter: "source=eq.rooms,organization_id=eq.x" })).toBe("realtime_deletes");
+    expect(signalSourceTable({ table: "realtime_deletes", filter: "source=eq.rooms&x=1" })).toBe("realtime_deletes");
   });
 });

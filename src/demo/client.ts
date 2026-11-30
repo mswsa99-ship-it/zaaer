@@ -65,8 +65,12 @@ let emitTimer: number | null = null; const dirty = new Set<string>();
 export function signalSourceTable(f: { table: string; filter?: string }): string {
   if (f.table !== "realtime_deletes") return f.table;
   const m = /^source=eq\.([^,&]+)$/.exec(f.filter ?? "");
-  return m ? m[1] : "*";
+  // Only the units board and the key-box alert are mirrored. Wiring every page's signal into the demo made several forms
+  // (guest entry, stay restrictions) reload mid-edit in the demo suite; those pages keep their previous demo behaviour,
+  // and the real signal path for all sources is covered by the hosted Realtime gate, not by the demo.
+  return m && DEMO_LIVE_SIGNAL_SOURCES.includes(m[1]) ? m[1] : f.table;
 }
+const DEMO_LIVE_SIGNAL_SOURCES = ["rooms"];
 function emit(table: string) { dirty.add(table); persist(); notifyLater(); }
 function notifyLater() {
   if (emitTimer) return;
