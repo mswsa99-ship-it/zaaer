@@ -48,3 +48,6 @@ verify_jwt = false
 # Separate operator allowlist, checked again by the caller-scoped resolver.
 [functions.platform-invite]
 verify_jwt = true
+
+[functions.operator-set-login-email]
+verify_jwt = false # Auth is checked in the scoped RPC before any Auth admin write.

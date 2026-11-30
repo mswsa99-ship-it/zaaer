@@ -3005,6 +3005,21 @@ Object.assign(rpcs,financeControlRpcs({org:()=>me()?.organization_id,role:()=>me
 function invoke(name: string, opts: any, trustedService = false) {
   if(name === "platform-invite")return{data:{ok:false,error:"owner_self_signup_required"},error:{message:"owner_self_signup_required"}};
   const body = opts?.body ?? {};
+  // 0167 mirror (demo): the operator's login e-mail edge function. A target starting with "drift." simulates Auth refusing the write,
+  // so the profile moves and the login keeps the old address (fixture only; the real rules are tested in SQL and the edge harness)
+  if (name === "operator-set-login-email") {
+    const m = me(); if (!m?.is_system) return { data: { ok: false, error: "forbidden" }, error: null };
+    const st = T("staff_profiles").find((x) => x.id === body.staff_id && x.organization_id === m.organization_id); if (!st) return { data: { ok: false, error: "not_found" }, error: null };
+    if (body.repair === true) {
+      if (body.force !== true) return { data: { ok: false, error: "not_an_operator_change_use_force" }, error: null };
+      st.demo_auth_email = st.email; return { data: { ok: true, in_sync: true }, error: null };
+    }
+    const e = String(body.email ?? "").trim().toLowerCase();
+    if (T("staff_profiles").some((x) => x.id !== st.id && String(x.email).toLowerCase() === e)) return { data: { ok: false, error: "duplicate_email" }, error: null };
+    const before = st.email; st.email = e;
+    if (e.startsWith("drift.")) { st.demo_auth_email = before; return { data: { ok: false, error: "auth_not_in_sync", in_sync: false }, error: null }; }
+    st.demo_auth_email = e; return { data: { ok: true, in_sync: true }, error: null };
+  }
   if (name === "guest-otp") return { data: { status: "channel_unavailable" }, error: null };
   // WhatsApp (demo): the connection test answers from the demo row; a supervisor's reply is stored but nothing is sent
   if (name === "whatsapp-send") {

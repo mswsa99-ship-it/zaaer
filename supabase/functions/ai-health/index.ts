@@ -11,7 +11,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { projectKey } from "../_shared/keys.ts";
 import { createProvider, ProviderError } from "../_shared/llm.ts";
 
-const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-hotel-slug, x-guest-token", "Access-Control-Allow-Methods": "POST, OPTIONS" };
+const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-hotel-slug, x-guest-token, x-operator-hotel", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...CORS, "content-type": "application/json" } });
 
 /** The provider's own reason (key-shaped text masked by the adapter) tells the owner what to fix. */
@@ -20,7 +20,7 @@ const describe = (e: unknown) => e instanceof ProviderError ? (e.message && e.me
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   const auth = req.headers.get("authorization") ?? "";
-  const userClient = createClient(Deno.env.get("SUPABASE_URL")!, projectKey("publishable"), { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
+  const userClient = createClient(Deno.env.get("SUPABASE_URL")!, projectKey("publishable"), { global: { headers: { Authorization: auth, ...(req.headers.get("x-operator-hotel") ? { "x-operator-hotel": req.headers.get("x-operator-hotel")! } : {}) } }, auth: { persistSession: false } });
   const { data: role } = await userClient.rpc("fn_current_role");
   if (!role || !["owner", "manager"].includes(role)) return json({ error: "forbidden" }, 403);
 

@@ -404,6 +404,10 @@
     "hotel_exit_restore_marker": {
       "scope": "platform",
       "note": "0170 hotel-exit restore marker: private, transaction-keyed, written only by fn_hotel_exit_restore, no client grants; never tenant data"
+    },
+    "platform_email_sync": {
+      "scope": "platform",
+      "note": "0174: private operator Auth synchronization bookkeeping; no API table grants; all RPC targets bound to operator hotel."
     }
   }
 }

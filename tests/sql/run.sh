@@ -135,6 +135,8 @@ run_tests tests/hotel-exit/hotel_exit_former_owner_tests.sql
 run_tests tests/hotel-exit/hotel_exit_creator_restore_tests.sql
 echo "== running hotel exit 0170 tests (restore marker without replica mode, unattributed-row refusal, forged archive row)"
 run_tests tests/hotel-exit/hotel_exit_0170_tests.sql
+echo "== running hotel exit 0171 background restore tests (committed worker ticks, resume, failure and retry)"
+run_tests tests/hotel-exit/hotel_exit_0171_tests.sql
 echo "== running 0172 restore-queue pointer registration tests (FS03)"
 run_tests tests/sql/hotel_exit_restore_jobs_pointer_0172_tests.sql
 echo "== running 0115-0120 and 0122 isolation gap suites (before the trial-data erase, they need the seed rows)"

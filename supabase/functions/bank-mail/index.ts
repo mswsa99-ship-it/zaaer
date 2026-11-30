@@ -12,7 +12,7 @@ import { projectKey } from "../_shared/keys.ts";
 import { pollMailbox } from "../_shared/bank_mail.ts";
 import type { Wire } from "../_shared/imap.ts";
 
-const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, x-client-info, apikey, content-type, x-hotel-slug, x-guest-token, x-cron-key" };
+const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, x-client-info, apikey, content-type, x-hotel-slug, x-guest-token, x-cron-key, x-operator-hotel" };
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, "content-type": "application/json" } });
 
 async function tls(host: string, port: number): Promise<Wire> {
@@ -44,7 +44,7 @@ Deno.serve(async (req) => {
   } else {
     const auth = req.headers.get("authorization") ?? "";
     if (auth.toLowerCase().startsWith("bearer ")) {
-      const user = createClient(url, projectKey("publishable"), { global: { headers: { authorization: auth } }, auth: { persistSession: false } });
+      const user = createClient(url, projectKey("publishable"), { global: { headers: { authorization: auth, ...(req.headers.get("x-operator-hotel") ? { "x-operator-hotel": req.headers.get("x-operator-hotel")! } : {}) } }, auth: { persistSession: false } });
       const r = await user.rpc("fn_bank_poll_allowed");
       allowed = r.data === true;
       if (allowed) { const o = await user.rpc("fn_user_org_id"); organizationId = o.data; allowed = !!organizationId; }

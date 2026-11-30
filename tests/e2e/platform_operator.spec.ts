@@ -11,11 +11,11 @@ test('owner self-registers new hotel without invitation and stays isolated',asyn
  await page.screenshot({path:testInfo.outputPath('owner-registration-form-desktop.png'),fullPage:true});
  await page.setViewportSize({width:390,height:844});await page.screenshot({path:testInfo.outputPath('owner-registration-form-mobile.png'),fullPage:true});
  await page.getByRole('button',{name:'إنشاء الحساب وإرسال رمز التأكيد',exact:true}).click();
- await expect(page.getByLabel('رمز تأكيد البريد')).toBeVisible();
- await page.getByLabel('رمز تأكيد البريد').fill('00000000');await page.getByRole('button',{name:'تأكيد البريد',exact:true}).click();
+ await expect(page.getByLabel('رمز التأكيد (إن وصلك رمز)',{exact:true})).toBeVisible();
+ await page.getByLabel('رمز التأكيد (إن وصلك رمز)',{exact:true}).fill('00000000');await page.getByRole('button',{name:'تأكيد البريد',exact:true}).click();
  await expect(page.getByText('الرمز غير صحيح أو انتهت صلاحيته. اطلب رمزًا جديدًا وأعد المحاولة.')).toBeVisible();
  const otp=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('roomai.demo.mail-capture')!).code);
- await page.getByLabel('رمز تأكيد البريد').fill(otp);await page.getByRole('button',{name:'تأكيد البريد',exact:true}).click();
+ await page.getByLabel('رمز التأكيد (إن وصلك رمز)',{exact:true}).fill(otp);await page.getByRole('button',{name:'تأكيد البريد',exact:true}).click();
  await expect(page.getByRole('button',{name:'إنشاء الفندق',exact:true})).toBeVisible();
  await page.screenshot({path:testInfo.outputPath('owner-setup-desktop.png'),fullPage:true});
  await page.setViewportSize({width:390,height:844});

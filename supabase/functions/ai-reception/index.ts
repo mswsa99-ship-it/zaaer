@@ -23,7 +23,7 @@ import { localDay } from "../_shared/dates.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-hotel-slug, x-guest-token",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-hotel-slug, x-guest-token, x-operator-hotel",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, "content-type": "application/json" } });
@@ -43,7 +43,7 @@ Deno.serve(async (req) => {
   const trustedService = sameSecret(req.headers.get("apikey") ?? "", secret) || sameSecret(auth, `Bearer ${secret}`);
   const scopeHeaders = { "x-hotel-slug": req.headers.get("x-hotel-slug") ?? "", "x-guest-token": req.headers.get("x-guest-token") ?? "" };
   const db = createClient(url, secret, { global: { headers: scopeHeaders }, auth: { persistSession: false } });
-  const user = createClient(url, projectKey("publishable"), { global: { headers: { Authorization: auth, ...scopeHeaders } }, auth: { persistSession: false } });
+  const user = createClient(url, projectKey("publishable"), { global: { headers: { Authorization: auth, ...scopeHeaders, ...(req.headers.get("x-operator-hotel") ? { "x-operator-hotel": req.headers.get("x-operator-hotel")! } : {}) } }, auth: { persistSession: false } });
   const appBaseUrl = (Deno.env.get("APP_BASE_URL") ?? "").replace(/\/$/, "");
 
   let body: Record<string, unknown>;

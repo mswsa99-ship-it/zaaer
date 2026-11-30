@@ -1,3 +1,4 @@
+import { OperatorGuestReveal } from "../../components/OperatorGuestReveal";
 import { useEffect, useState, useCallback } from "react";
 import { auditActionLabel } from "../../lib/auditLabels";
 import { useParams, useNavigate, useLocation, Link } from "react-router-dom";
@@ -280,6 +281,7 @@ export default function StaffReservationDetail() {
                       {g.identity_type ? IDENTITY_TYPE_LABELS[g.identity_type] : "—"} · {maskId(g.identity_number_last4 ?? undefined)} · {g.nationality ?? "—"}
                       {g.relationship && !g.is_primary && ` · ${RELATIONSHIP_LABELS[g.relationship] ?? g.relationship}`}
                     </p>
+                    <OperatorGuestReveal guestId={g.id} />
                     <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-ink-400">الحالة: {GUEST_VERIFICATION_LABELS[g.verification_status]}{!g.data_submitted && " · لم تُدخل البيانات"}{extraGuest(extra, g.id) && <GuestEntryBadge g={extraGuest(extra, g.id)!} />}</p>
                   </div>
                   {g.verification_status !== "verified" && g.verification_status !== "rejected" && (

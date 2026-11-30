@@ -1,3 +1,4 @@
+import { OperatorLoginEmail } from "../../components/OperatorLoginEmail";
 import { emptyStaffBranchesLabel, changedStaffBranches } from "../../lib/staffBranchMetadata";
 import { IndividualPermissionDraft } from "../../components/IndividualPermissionDraft";
 /**
@@ -202,7 +203,7 @@ export default function AdminStaff() {
           }}>
             <div className="space-y-3">
               {edit.s.linked
-                ? <Field label="البريد الإلكتروني" hint="سجّل الموظف دخوله بهذا البريد، فلا يُعدَّل الآن. لبريد جديد ادعُ الموظف من جديد."><input className="input" dir="ltr" value={edit.s.email} disabled /></Field>
+                ? <><Field label="البريد الإلكتروني" hint="بريد الدخول الحالي"><input className="input" dir="ltr" value={edit.s.email} disabled /></Field><OperatorLoginEmail staffId={edit.s.id} email={edit.s.email} onProfileEmail={(em) => { if (em !== edit.s.email) { setEdit((e) => (e && e.s.id === edit.s.id ? { ...e, s: { ...e.s, email: em } } : e)); void load(); } }} /></>
                 : <Field label="البريد الإلكتروني" hint="يُصحَّح البريد ما دام الموظف لم يسجّل دخوله بعد."><input className="input" dir="ltr" type="email" value={edit.email} onChange={(e) => setEdit({ ...edit, email: e.target.value })} data-testid="edit-email" /></Field>}
               <div className="grid grid-cols-2 gap-3">
                 <Field label="الاسم الكامل"><input className="input" value={edit.full_name} onChange={(e) => setEdit({ ...edit, full_name: e.target.value })} data-testid="edit-name" /></Field>

@@ -231,6 +231,15 @@ begin
     v_reason = 'hotel exit (2.12): background restore in progress', coalesce(v_reason, 'NULL'));
 end $$;
 
+-- Finish the retried synthetic job so the next suite can exercise the global singleton.
+call public.p_hotel_exit_restore_worker(60, 5000);
+do $$
+begin
+  perform public.x171_record('B15 retry completes and releases the active-job singleton',
+    not exists (select 1 from public.hotel_exit_restore_jobs where status in ('pending','running'))
+    and exists (select 1 from public.hotel_exit_restore_jobs where organization_id = '17100000-0000-0000-0000-00000000000a' and status = 'done'));
+end $$;
+
 -- ---------------------------------------------------------------- verdict
 select case when ok then 'PASS' else 'FAIL' end || '|' || name || coalesce('  [' || detail || ']', '') from public.x171 order by ctid;
 do $$

@@ -19,7 +19,7 @@ import { projectKey } from "../_shared/keys.ts";
 import { createProvider, ProviderError, type ChatTurn, type ToolResult } from "../_shared/llm.ts";
 import { OPS_TOOL_DECLARATIONS, executeOpsTool, isOpsTool, validateOpsArgs, gateOpsOutput, buildOpsSystemPrompt, buildBriefing, fallbackOpsReply, localDay, redactArgs, applyVerbatimNote, withAnomalyNotice, type AnomalySummary, opsModelOrder, fitOpsContext, opsContextNote } from "../_shared/ops.ts";
 
-const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-hotel-slug, x-guest-token", "Access-Control-Allow-Methods": "POST, OPTIONS" };
+const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-hotel-slug, x-guest-token, x-operator-hotel", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, "content-type": "application/json" } });
 const MAX_TOOL_ROUNDS = 4;
 const HISTORY_TURNS = 16;
@@ -44,7 +44,7 @@ Deno.serve(async (req) => {
   if (!auth.toLowerCase().startsWith("bearer ")) return json({ error: "unauthorized" }, 401);
 
   const url = Deno.env.get("SUPABASE_URL")!;
-  const user = createClient(url, projectKey("publishable"), { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
+  const user = createClient(url, projectKey("publishable"), { global: { headers: { Authorization: auth, ...(req.headers.get("x-operator-hotel") ? { "x-operator-hotel": req.headers.get("x-operator-hotel")! } : {}) } }, auth: { persistSession: false } });
   const admin = createClient(url, projectKey("secret"), { auth: { persistSession: false } });
 
   let body: Record<string, unknown>;
