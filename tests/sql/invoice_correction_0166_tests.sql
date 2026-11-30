@@ -364,6 +364,27 @@ insert into res select 'T31 direct delete paths: a credit note alone, the last r
   pg_temp.chain_case('del_cn1') like 'REFUSED 23514 INVOICE_CHAIN_PARTIAL%' and pg_temp.chain_case('del_last') like 'REFUSED 23514 INVOICE_CHAIN_PARTIAL%'
   and pg_temp.chain_case('del_suffix') like 'REFUSED 23514 INVOICE_CHAIN_PARTIAL%' and pg_temp.chain_case('del_all') = 'deleted left=0',
   pg_temp.chain_case('del_cn1') || ' | ' || pg_temp.chain_case('del_last') || ' | ' || pg_temp.chain_case('del_suffix') || ' | ' || pg_temp.chain_case('del_all');
+-- Credit-only cancellation is a two-document chain: purge whole or not at all.
+create function pg_temp.cancel_chain_case(p_whole boolean,p_direct boolean default false) returns text language plpgsql security definer as $f$
+declare rv uuid:=pg_temp.t_id('r4');d date:=(now() at time zone 'Asia/Riyadh')::date; org uuid;br uuid;r jsonb;msg text;
+begin
+ select organization_id,branch_id into org,br from reservations where id=rv;
+ begin
+  alter table invoices disable trigger zz_invoice_immutable;
+  update reservations set status='closed',check_in=d-8,check_out=d-6 where id=rv;
+  update invoices set issued_at=(case when doc_kind='invoice' then d-10 else d-9 end)::timestamptz+interval '12 hours' where reservation_id=rv;
+  alter table invoices enable always trigger zz_invoice_immutable;
+  set constraints all immediate;
+  if p_direct then delete from invoices where reservation_id=rv and doc_kind='credit_note';
+  else r:=fn_purge_run(org,br,d-10,case when p_whole then d-8 else d-9 end,array['finance']);end if;
+  select count(*)::text into msg from invoices where reservation_id=rv;
+  raise exception 'RB';
+ exception when others then if sqlerrm<>'RB' then msg:=sqlstate||' '||sqlerrm;end if;end;
+ return msg;
+end $f$;
+insert into res select 'T32 credit-only purge keeps partial window',pg_temp.cancel_chain_case(false)='2',pg_temp.cancel_chain_case(false);
+insert into res select 'T33 credit-only purge removes whole pair',pg_temp.cancel_chain_case(true)='0',pg_temp.cancel_chain_case(true);
+insert into res select 'T34 credit-only direct partial delete refused',pg_temp.cancel_chain_case(false,true) like '23514 INVOICE_CHAIN_PARTIAL%',pg_temp.cancel_chain_case(false,true);
 select case when ok then 'PASS' else 'FAIL' end as result, name, left(detail,400) as detail from res order by name;
 select 'TOTAL', count(*) filter (where ok) as passed, count(*) as total from res;
 do $$ begin if exists (select 1 from res where not ok) then raise exception 'INVOICE CORRECTION 0166 TESTS FAILED'; end if; end $$;
