@@ -408,6 +408,12 @@
     "platform_email_sync": {
       "scope": "platform",
       "note": "0174: private operator Auth synchronization bookkeeping; no API table grants; all RPC targets bound to operator hotel."
+    },
+    "platform_operator_realtime_entries": {
+      "scope": "platform"
+    },
+    "realtime_deletes": {
+      "scope": "branch"
     }
   }
 }

@@ -9,6 +9,7 @@ import { Inbox as InboxIcon, MessageCircle, Send, Bot, UserCheck, ShieldCheck, P
 import { formatDateTime, COUNT } from "../../lib/utils";
 import { useAuth } from "../../lib/auth";
 import { inboxAffordances } from "../../lib/inboxAffordances";
+import { eventInOperatorHotel, realtimeScope, deleteSignalScope } from "../../lib/operatorEntry";
 
 interface ConversationRow {
   id: string;
@@ -88,12 +89,14 @@ export default function Inbox() {
     const ch = supabase
       .channel("inbox-rt")
       // inserts and updates (a reply's delivery: waiting for the reception computer → sent)
-      .on("postgres_changes", { event: "*", schema: "public", table: "conversation_messages" }, (payload) => {
-        const row = payload.new as { conversation_id?: string };
+      .on("postgres_changes", { event: "*", schema: "public", table: "conversation_messages", ...realtimeScope() }, (payload) => {
+        const row = payload.new as { conversation_id?: string; organization_id?: string };
+        // an operator tab only reacts to its own hotel: an event of another entered hotel (or one queued before a switch) is dropped
+        if (!eventInOperatorHotel(row)) return;
         if (selected && row.conversation_id === selected) loadMessages(selected);
         loadConversations();
       })
-      .on("postgres_changes", { event: "*", schema: "public", table: "conversations" }, () => loadConversations())
+      .on("postgres_changes", { event: "*", schema: "public", table: "conversations", ...realtimeScope() }, () => loadConversations()).on("postgres_changes", {event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("conversations")},()=>loadConversations())
       .subscribe();
     // 0052: conversations are read by column (no guest token), so the list also refreshes on a timer in case a live
     // change of that table does not arrive

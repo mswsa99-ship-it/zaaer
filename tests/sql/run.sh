@@ -21,6 +21,10 @@ for f in supabase/migrations/*.sql; do
   echo "== applying $f"
   psql -d "$DB" -v ON_ERROR_STOP=1 -q -f "$f" 2>&1 | awk '!/NOTICE/'
 done
+echo "== running restored realtime capability suites"
+run_tests tests/sql/operator_realtime_fence_0175_tests.sql
+run_tests tests/sql/realtime_delete_signal_0168_tests.sql
+run_tests tests/hotel-exit/hotel_exit_signals_0168_tests.sql
 echo "== running platform tests (hosted-Supabase compatibility)"
 run_tests tests/sql/platform_tests.sql
 echo "== running security tests"

@@ -10,6 +10,7 @@ import { SectionTitle, LoadingScreen, EmptyState, Card, Spinner, ErrorBanner, Ba
 import { Wrench, Plus, LifeBuoy, CheckCircle2 } from "lucide-react";
 import { formatDateTime } from "../../lib/utils";
 import { Field } from "../../components/forms";
+import { realtimeScope, deleteSignalScope } from "../../lib/operatorEntry";
 
 interface Ticket {
   id: string;
@@ -125,8 +126,8 @@ export default function Tickets() {
   useEffect(() => {
     const ch = supabase
       .channel("tickets-rt")
-      .on("postgres_changes", { event: "*", schema: "public", table: "human_handoff_tickets" }, () => load())
-      .on("postgres_changes", { event: "*", schema: "public", table: "maintenance_tickets" }, () => load())
+      .on("postgres_changes", { event: "*", schema: "public", table: "human_handoff_tickets", ...realtimeScope() }, () => load()).on("postgres_changes", {event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("human_handoff_tickets")},()=>load())
+      .on("postgres_changes", { event: "*", schema: "public", table: "maintenance_tickets", ...realtimeScope() }, () => load())
       .subscribe();
     return () => { supabase.removeChannel(ch); };
   }, [load]);

@@ -150,9 +150,9 @@ export default function AdminStaff() {
       {staff.length === 0 ? (
         <EmptyState icon={<UserCog className="h-10 w-10" />} title="لا يوجد موظفون" />
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2" data-testid="staff-list">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2" data-testid="staff-list">
           {staff.map((s) => (
-            <Card key={s.id} className={`flex flex-col gap-2 ${s.is_active ? "" : "opacity-70"}`} data-testid="staff-card" data-email={s.email}>
+            <Card key={s.id} className={`min-w-0 flex flex-col gap-2 ${s.is_active ? "" : "opacity-70"}`} data-testid="staff-card" data-email={s.email}>
               <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 {isOwner && s.role !== "owner" && <button type="button" className="btn-outline mb-2 text-xs" onClick={() => setGrantTarget({id:s.id,name:s.full_name})}>مسودة صلاحيات فردية</button>}

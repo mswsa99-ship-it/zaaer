@@ -30,6 +30,7 @@
     "../../supabase/functions/wa-bridge/index.ts",
     "../../supabase/functions/bank-mail/index.ts",
     "../../supabase/functions/staff-invite/index.ts",
-    "../../supabase/functions/platform-invite/index.ts"
+    "../../supabase/functions/platform-invite/index.ts",
+    "../../supabase/functions/operator-set-login-email/index.ts"
   ]
 }

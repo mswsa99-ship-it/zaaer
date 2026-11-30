@@ -1,5 +1,4 @@
 import { execFileSync } from "node:child_process";
-import fs from "node:fs";
 const env = { ...process.env, PGHOST: process.env.PGHOST || "/tmp", PGPORT: process.env.PGPORT || "55433", PGUSER: process.env.PGUSER || "postgres" };
 const DB = process.env.EDGE_TEST_DB || "edgeflow174";
 const sql = (q) => execFileSync("psql", ["-d", DB, "-At", "-v", "ON_ERROR_STOP=1", "-c", q], { env, encoding: "utf8" }).trim();

@@ -224,6 +224,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   async function signOutEverywhere() {
     await logAuthEvent("security.signed_out_everywhere");
     sessionRef.current = null;   // signing out: the context-change listener must not reload a profile for the old session
+    if(operatorHotel()) await supabase.rpc("fn_operator_realtime_leave",{p_org:operatorHotel()});
     leaveOperatorHotel();
     try { clearOwnerDraft([localStorage, sessionStorage]); } catch { /* storage unavailable */ }   // the owner-registration draft does not outlive the sign-in on a shared device
     await supabase.auth.signOut({ scope: "global" });
@@ -251,6 +252,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   async function signOut() {
     await logAuthEvent("security.signed_out");
     sessionRef.current = null;   // signing out: the context-change listener must not reload a profile for the old session
+    if(operatorHotel()) await supabase.rpc("fn_operator_realtime_leave",{p_org:operatorHotel()});
     leaveOperatorHotel();
     try { clearOwnerDraft([localStorage, sessionStorage]); } catch { /* storage unavailable */ }   // the owner-registration draft does not outlive the sign-in on a shared device
     await supabase.auth.signOut();

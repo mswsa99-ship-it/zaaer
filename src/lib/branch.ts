@@ -1,3 +1,4 @@
+import { realtimeScope, deleteSignalScope } from "./operatorEntry";
 /**
  * Active-branch scope, shared by every screen through one React context (GAP01).
  *
@@ -128,6 +129,13 @@ export function BranchProvider({ children }: { children: ReactNode }) {
       setState({ scope, branches: r.branches, loading: false, error: r.error });
     });
   }, [scope, userId, reloadTick]);
+
+  useEffect(() => {
+    if (!userId) return;
+    const ch=supabase.channel("branches-rt").on("postgres_changes",{event:"*",schema:"public",table:"branches",...realtimeScope()},()=>setReloadTick(n=>n+1))
+      .on("postgres_changes",{event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("branches")},()=>setReloadTick(n=>n+1)).subscribe();
+    return ()=>{supabase.removeChannel(ch);};
+  },[userId,opHotel]);
 
   const branches = state.scope === scope ? state.branches : EMPTY;
   const loading = !scope || state.scope !== scope || state.loading;

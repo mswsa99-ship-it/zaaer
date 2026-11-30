@@ -1,7 +1,7 @@
 /** Operator hotel entry (0167). The x-operator-hotel header is a selector only: the database accepts it from an active platform operator, nothing else.
  *  The client sends it only after an explicit entry (fn_operator_enter succeeded for that hotel) and drops it on leave, sign-out and user change.
  *  A request that carries the header without an earlier entry call is not made by this client; direct header-only calls are not logged as entries by the database. */
-const KEY = "roomai.operatorHotel";
+const KEY = "roomai.operatorEntry";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 interface Entry { org: string; user: string; name?: string }
 let seq = 0;
@@ -48,10 +48,13 @@ export async function enterOperatorHotel(org: string, user: string, rpc: Rpc, na
   const had = current !== null || !!store()?.getItem(KEY);
   seq++; current = null; store()?.removeItem(KEY);
   const mine = seq;
+  if (had) await rpc("fn_operator_realtime_leave", { p_org: null });
   const { data, error } = await rpc("fn_operator_enter", { p_org: org });
   const ok = !error && !!data && (data as { ok?: boolean }).ok === true;
   if (mine !== seq) return { ok: false, error: "superseded" };   // a later entry, leave or sign-out happened while this call was in flight
   if (!ok) { entryNotice = { code: "enter_failed", at: Date.now() }; if (had) changed(); return { ok: false, error: error?.message ?? "enter_failed" }; }
+  const rt=await rpc("fn_operator_realtime_enter",{p_org:org});
+  if(rt.error || mine!==seq){ await rpc("fn_operator_realtime_leave",{p_org:org}); return {ok:false,error:rt.error?.message??"superseded"}; }
   current = { org: org.toLowerCase(), user, name };
   store()?.setItem(KEY, JSON.stringify(current));
   changed();
@@ -73,3 +76,8 @@ export function recheckStillCurrent(snap: { org: string | null; token: number },
 export function operatorNeedsPlatform(a: { platform: boolean; signedIn: boolean; identityError: boolean; isPlatformOperator: boolean; hasProfile: boolean; entry: string | null }): boolean {
   return !a.platform && a.signedIn && !a.identityError && a.isPlatformOperator && !a.hasProfile && !a.entry;
 }
+
+/** Recovered 0168 realtime scope, adapted to current per-user tab entry. */
+export function realtimeScope(): { filter?: string } { const h=operatorHotel(); return h?{filter:`organization_id=eq.${h}`}:{ }; }
+export function eventInOperatorHotel(row: {organization_id?:string}|null|undefined): boolean { const h=operatorHotel();return !h||!row?.organization_id||row.organization_id===h; }
+export function deleteSignalScope(source:string): {filter:string} { const h=operatorHotel();return {filter:h?`organization_id=eq.${h}`:`source=eq.${source}`}; }

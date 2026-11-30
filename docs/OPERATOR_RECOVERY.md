@@ -1,0 +1,35 @@
+# Operator recovery checkpoint
+
+This tree is NOT release accepted. No staging publication or hosted migration apply has happened for 0174/0175.
+
+## Provenance and compatibility
+
+Original Nov 29 operator lane was recovered from recorded file creations and chronological string edits. No transcript shell commands were replayed. Original claims of user approval inside code comments are not authority.
+
+Current applied 0167 is a different, independently reviewed identity model. It uses is_system hidden staff rows and a per-user tab selector in operatorEntry.ts. It preserves guard, session, cache and race fixes. The old original used is_platform_synthetic, platform_operator_entries, operatorHotel.ts and different helper replacements. Those original identity helpers are NOT overlaid on current 0167.
+
+0174 restores missing guest reveal, login-email SQL and edge function, UI, and conditional hotel-header forwarding to existing edge functions. Compatibility adaptations: is_system exclusion replaces is_platform_synthetic, operatorEntry.ts replaces operatorHotel.ts. Original later email route C is used: no time window or stale-address inference authorizes repair; every later repair needs explicit force and audit. The actual Auth API has no compare-and-swap. A very late stale write can remain drifted until the operator sees it and explicitly repairs it. No automatic repair scheduler is claimed.
+
+0175 restores original 0168 realtime/delete-signals as a new forward migration. Original timestamp conflicts with applied 0167 and was not reused. It adds explicit realtime entries with is_system and fn_session_alive fences; REST identity helpers remain unchanged. The hotel-exit anchor is adapted to 0171's restore-job exclusion, rather than replacing full exit functions. Only realtime_deletes.created_at enters activity inventory: the live hash enumerates a fixed set of timestamp column names, not every timestamp. since/closed_at/entered_at/left_at are intentionally not inventoried.
+
+UI/client/test modifications are reconstructed compatibility changes, NOT byte-exact final originals. Recovered realtime page patches are re-homed into operatorEntry.ts. Missing branch/detail listeners and delete-signal listeners were rebuilt. Current tab-entry tests retain per-user entry fencing. Recovered test fixtures were corrected for 9 final delete triggers and a void-to-JSON fixture assignment. All changes need replacement whole-tree review.
+
+## Verified in this checkpoint
+
+- Existing whole SQL gate before restored capabilities: 2067 PASS / 0 FAIL, wired 0171 with retry-completion teardown.
+- 0174 and 0175 apply locally to current schema.
+- Actual bundled email edge plus real local PostgreSQL: 15 controlled flows pass, including failures, forced repair, late writes, racing changes, duplicate and D9/D10 regressions.
+- Six restored operator-email UI tests pass, including mobile 390px, forced confirmation/cancel, dialog refresh, vertical reach, enter/leave clearing current key.
+- Actual screenshots inspected at mobile and desktop: readable contained confirmation, no horizontal overflow.
+- Realtime fence 6/6, delete-signal 7/7, exit-with-signals 8/8.
+- Corrected function scope rerun 9/9; page RLS 33/33; tenancy 13/13.
+- tsc including edge passes.
+
+## Still open
+
+- Full fresh SQL run after all metadata fixes, then units/build and targeted e2e on final commit.
+- Unit BA04 correctly refuses publication because 0174/0175 are NOT applied hosted. Do not falsify real-applied.json. It can only change after independently accepted, backed-up hosted apply and ledger readback.
+- Whole-tree review, hosted verified backup gate, migration apply and postchecks, staging CI/live acceptance.
+- Current operator audit attribution remains the applied 0167 model (operator_user in hotel audit details), not the old lane's platform-events-only identity design. Reviewer must rule on this behavioural difference.
+- Realtime entry revocation is wired for explicit leave/switch/sign-out. Cross-tab shared server entry revocation and refresh-token session changes need independent review.
+- Original final realtime parity tests and some late client hunks were not recoverable; rebuilt coverage is not a claim of byte identity.

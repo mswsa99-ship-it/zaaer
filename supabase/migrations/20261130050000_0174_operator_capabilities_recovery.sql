@@ -129,7 +129,3 @@ begin
 end $$;
 revoke all on function fn_platform_staff_email_repair_begin(uuid,boolean) from public,anon;
 grant execute on function fn_platform_staff_email_repair_begin(uuid,boolean) to authenticated;
-insert into public.platform_activity_inventory(table_name,column_name,writer_class,included,note) values
- ('platform_email_sync','since','system',false,'operator login-email synchronization bookkeeping (0174)'),
- ('platform_email_sync','closed_at','system',false,'operator login-email synchronization bookkeeping (0174)')
-on conflict(table_name,column_name) do nothing;

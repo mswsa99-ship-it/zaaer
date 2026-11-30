@@ -31,7 +31,7 @@ insert into tn_children values
 do $$ declare missing text; begin
   select string_agg(c.relname || '.' || col, ', ' order by c.relname) into missing
     from pg_class c cross join (values ('organization_id'), ('branch_id')) v(col)
-   where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname not in ('organizations','platform_operators','platform_events','platform_support_grants','platform_activity_inventory','platform_activity_snapshots','platform_activity_meta','hotel_exit_restore_marker','backup_runs','permission_page_map')
+   where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname not in ('organizations','platform_operators','platform_email_sync','platform_operator_realtime_entries','platform_events','platform_support_grants','platform_activity_inventory','platform_activity_snapshots','platform_activity_meta','hotel_exit_restore_marker','backup_runs','permission_page_map')
      and not (v.col = 'branch_id' and c.relname in (select t from tn_hotel_tables))
      and not exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = v.col and not a.attisdropped);
   perform tn_record('TN10 every table but the hotels'' registry has organization_id, and every branch table branch_id too', missing is null, missing);
@@ -40,7 +40,7 @@ end $$;
 -- ---------------------------------------------------------------- TN11 every row agrees with its branch and its parent
 do $$ declare r record; bad text := ''; n bigint; total bigint := 0; begin
   for r in select c.relname as t from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
-             and c.relname not in ('organizations', 'branches','platform_operators','platform_events','platform_support_grants','platform_activity_inventory','platform_activity_snapshots','platform_activity_meta','hotel_exit_restore_marker','backup_runs','permission_page_map') and c.relname not in (select t from tn_hotel_tables) loop
+             and c.relname not in ('organizations', 'branches','platform_operators','platform_email_sync','platform_operator_realtime_entries','platform_events','platform_support_grants','platform_activity_inventory','platform_activity_snapshots','platform_activity_meta','hotel_exit_restore_marker','backup_runs','permission_page_map') and c.relname not in (select t from tn_hotel_tables) loop
     execute format('select count(*) from public.%I x join branches b on b.id = x.branch_id where x.organization_id is distinct from b.organization_id', r.t) into n;
     if n > 0 then bad := bad || r.t || ':' || n || ' '; end if;
     execute format('select count(*) from public.%I', r.t) into n; total := total + n;
@@ -133,6 +133,9 @@ do $$ declare missing text; shared text; begin
   select string_agg(tablename || '.' || policyname, ', ') into missing from pg_policies
    where schemaname = 'public' and roles = array['authenticated']::name[] and tablename not in ('organizations', 'staff_profiles')
      and not (coalesce(qual, 'false') = 'false' and coalesce(with_check, 'false') = 'false')
+     -- 0168: the one named exception, the operator's live-update (SELECT-only) rule: exactly the fence over the operator's own active entries
+     and not (policyname = 'rt_operator_select_' || tablename and cmd = 'SELECT' and permissive = 'PERMISSIVE' and roles = array['authenticated']::name[] and with_check is null
+              and qual = '(organization_id IN ( SELECT fn_rt_operator_orgs() AS fn_rt_operator_orgs))')
      and not (coalesce(qual, '') like '((organization_id = ( SELECT fn_user_org_id() AS fn_user_org_id)) AND %'
               or (qual is null and with_check like '((organization_id = ( SELECT fn_user_org_id() AS fn_user_org_id)) AND %'));
   select string_agg(tablename || '.' || policyname, ', ') into shared from pg_policies

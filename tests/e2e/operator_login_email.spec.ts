@@ -1,7 +1,8 @@
 import {test,expect} from './fixtures';
 test('operator inside a hotel sees the login e-mail state of a linked staff member',async({page,go})=>{
  await go('/platform/login');await page.getByRole('button',{name:'مشغّل المنصة (عرض تجريبي)'}).click();await expect(page).toHaveURL(/#\/platform$/);
- await page.getByRole('button',{name:/^دخول /}).first().click();
+ await page.locator('[data-testid=operator-enter]:visible').first().click();
+ await expect(page).not.toHaveURL(/#\/platform$/);
  await go('/admin/staff');
  const cards=page.getByTestId('staff-card');await expect(cards.first()).toBeVisible();
  let found=false;
@@ -22,7 +23,8 @@ test('operator inside a hotel sees the login e-mail state of a linked staff memb
 
 async function openLinkedEdit(page: any, go: any) {
  await go('/platform/login');await page.getByRole('button',{name:'مشغّل المنصة (عرض تجريبي)'}).click();
- await page.getByRole('button',{name:/^دخول /}).first().click();
+ await page.locator('[data-testid=operator-enter]:visible').first().click();
+ await expect(page).not.toHaveURL(/#\/platform$/);
  await go('/admin/staff');
  const cards=page.getByTestId('staff-card');await expect(cards.first()).toBeVisible();
  for(let i=0;i<await cards.count();i++){
@@ -86,14 +88,14 @@ test('the dialog shows the new profile e-mail after a change and its save/cancel
 test('enter and leave a hotel: the operator lands in the hotel, leaving returns to the registry and drops the hotel scope',async({page,go})=>{
  await go('/platform/login');await page.getByRole('button',{name:'مشغّل المنصة (عرض تجريبي)'}).click();
  await expect(page).toHaveURL(/#\/platform$/);
- await page.getByRole('button',{name:/^دخول /}).first().click();
+ await page.locator('[data-testid=operator-enter]:visible').first().click();
  await expect(page).not.toHaveURL(/#\/platform$/);
  await expect(page.getByRole('button',{name:'العودة للمنصة'})).toBeVisible();
- expect(await page.evaluate(()=>!!sessionStorage.getItem('roomai.operatorHotel'))).toBe(true);
+ expect(await page.evaluate(()=>!!sessionStorage.getItem('roomai.operatorEntry'))).toBe(true);
  await page.screenshot({path:'/tmp/op-pixels/op-entered.png'});
  await page.getByRole('button',{name:'العودة للمنصة'}).click();
  await expect(page).toHaveURL(/#\/platform$/);
- expect(await page.evaluate(()=>sessionStorage.getItem('roomai.operatorHotel'))).toBeNull();
+ expect(await page.evaluate(()=>sessionStorage.getItem('roomai.operatorEntry'))).toBeNull();
  await page.screenshot({path:'/tmp/op-pixels/op-left.png'});
  await go('/admin/staff');
  await expect(page.getByTestId('staff-card')).toHaveCount(0);

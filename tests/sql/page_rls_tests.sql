@@ -153,7 +153,10 @@ do $$ declare m text; begin
   perform t_record('PG27 no FOR ALL policy left on the four tables whose old policy answered reads', m is null, coalesce(m,'none'));
   select string_agg(tablename||'.'||policyname,', ') into m from pg_policies where schemaname='public' and 'authenticated'=any(roles::text[]) and cmd='SELECT' and permissive='PERMISSIVE'
     and tablename in ('access_delivery_events','ai_guardrail_events','ai_settings','ai_tool_executions','ai_usage_daily','audit_events','bank_parse_rules','blocks','booking_sources','cash_accounts','checkout_inspections','conversation_messages','conversations','expense_categories','facilities','financial_vouchers','floors','housekeeping_tasks','human_handoff_tickets','inventory_periods','keyboxes','maintenance_tickets','platform_payouts','pos_settlements','property_policies','release_rules','released_slots','reservation_guests','reservations','room_categories','rooms','service_definitions','staff_profiles','task_types')
-    and qual not like '%fn_page_read_%';
+    and qual not like '%fn_page_read_%'
+    -- 0168: the one named exception, the operator's live-update rule. The operator has full authority (the synthetic owner row of 0167 reads every page), so it asks the operator's own active entries instead of a page grant
+    and not (policyname = 'rt_operator_select_' || tablename and cmd = 'SELECT' and permissive = 'PERMISSIVE' and roles = array['authenticated']::name[] and with_check is null
+         and qual = '(organization_id IN ( SELECT fn_rt_operator_orgs() AS fn_rt_operator_orgs))');
   perform t_record('PG28 every permissive authenticated SELECT policy on the 34 gated tables calls the page check', m is null, coalesce(m,'none'));
   perform t_record('PG28b four exact restrictive branch read boundaries only narrow grants',
     (select count(*) from pg_policies where schemaname='public' and permissive='RESTRICTIVE' and cmd='SELECT'

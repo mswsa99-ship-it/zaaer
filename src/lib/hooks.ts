@@ -3,6 +3,7 @@ import { supabase } from "./supabase";
 import { useBranchQuery, must } from "./useBranchQuery";
 import { useAuth } from "./auth";
 import { useBranch } from "./branch";
+import { realtimeScope, deleteSignalScope } from "./operatorEntry";
 
 export interface ReservationCard {
   id: string;
@@ -72,7 +73,7 @@ export function useReservations(filter?: { status?: string[]; todayOnly?: boolea
   useEffect(() => {
     const channel = supabase
       .channel(`reservations-realtime-${channelName}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "reservations" }, () => reload())
+      .on("postgres_changes", { event: "*", schema: "public", table: "reservations", ...realtimeScope() }, () => reload()).on("postgres_changes", {event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("reservations")},()=>reload())
       .subscribe();
     return () => { supabase.removeChannel(channel); };
   }, [reload, channelName]);

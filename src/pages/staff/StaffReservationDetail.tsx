@@ -1,3 +1,4 @@
+import { deleteSignalScope } from "../../lib/operatorEntry";
 import { OperatorGuestReveal } from "../../components/OperatorGuestReveal";
 import { useEffect, useState, useCallback } from "react";
 import { auditActionLabel } from "../../lib/auditLabels";
@@ -139,7 +140,7 @@ export default function StaffReservationDetail() {
   // Realtime
   useEffect(() => {
     if (!id) return;
-    const ch = supabase.channel(`res-${id}`).on("postgres_changes", { event: "*", schema: "public", table: "reservations", filter: `id=eq.${id}` }, () => load()).subscribe();
+    const ch = supabase.channel(`res-${id}`).on("postgres_changes", { event: "*", schema: "public", table: "reservations", filter: `id=eq.${id}` }, () => load()).on("postgres_changes",{event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("reservations")},()=>load()).subscribe();
     return () => { supabase.removeChannel(ch); };
   }, [id, load]);
 
