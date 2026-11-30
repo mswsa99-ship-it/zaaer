@@ -79,6 +79,8 @@ do $$ declare q text; begin
  end loop;
 end $$;
 reset role;
+create temp table rf_h as select (select md5(string_agg(t::text,'|' order by id)) from staff_profiles t) sp,(select md5(string_agg(t::text,'|' order by staff_id,branch_id)) from branch_memberships t) bm,(select md5(string_agg(t::text,'|' order by staff_id)) from staff_page_access t) pa,(select md5(string_agg(t::text,'|' order by staff_id)) from staff_permission_drafts t) pd;
+grant all on rf_h to public;
 select set_config('request.jwt.claim.sub','17500000-0000-0000-0000-000000000001',true),set_config('request.headers','{"x-operator-hotel":"17500000-0000-0000-0000-000000000005"}',true);
 set local role authenticated;
 do $$ declare q text; begin
@@ -97,6 +99,46 @@ do $$ declare q text; begin
   exception when insufficient_privilege then insert into rf_res values('RF14 operator owner bypass refused: '||q,true);end;
  end loop;
 end $$;
+
+-- RF15 direct table writes by operator context against owner-adjacent rows must change nothing
+do $$ declare q text; n bigint; begin
+ foreach q in array array[
+  'update staff_profiles set role=''manager'' where id=''17500000-0000-0000-0000-000000000010''',
+  'update staff_profiles set is_active=false where id=''17500000-0000-0000-0000-000000000010''',
+  'update staff_profiles set email=''takeover@test.local'' where id=''17500000-0000-0000-0000-000000000010''',
+  'delete from staff_profiles where id=''17500000-0000-0000-0000-000000000010''',
+  'delete from branch_memberships where staff_id=''17500000-0000-0000-0000-000000000010''',
+  'update branch_memberships set branch_id=branch_id where staff_id=''17500000-0000-0000-0000-000000000010''',
+  'delete from staff_page_access where staff_id=''17500000-0000-0000-0000-000000000010''',
+  'update staff_page_access set organization_id=organization_id where staff_id=''17500000-0000-0000-0000-000000000010''',
+  'delete from staff_permission_drafts where staff_id=''17500000-0000-0000-0000-000000000010''',
+  'update staff_permission_drafts set revision=revision+1 where staff_id=''17500000-0000-0000-0000-000000000010'''
+ ] loop
+  begin execute q; get diagnostics n=row_count;
+   insert into rf_res values('RF15 operator direct write affects zero rows: '||q,n=0);
+  exception when insufficient_privilege then insert into rf_res values('RF15 operator direct write affects zero rows: '||q,true);end;
+ end loop;
+end $$;
+do $$ begin
+ begin insert into staff_profiles(id,organization_id,role) values(gen_random_uuid(),'17500000-0000-0000-0000-000000000005','owner');
+  insert into rf_res values('RF15 operator direct insert of owner profile refused',false);
+ exception when others then insert into rf_res values('RF15 operator direct insert of owner profile refused',true);end;
+end $$;
+-- RF16 platform email routes against an owner without the forced audited action
+do $$ declare q text; begin
+ foreach q in array array[
+  'select fn_platform_staff_email_set(''17500000-0000-0000-0000-000000000010'',''takeover@test.local'')',
+  'select fn_platform_staff_email_repair_begin(''17500000-0000-0000-0000-000000000010'',false)'
+ ] loop
+  begin execute q; insert into rf_res values('RF16 email route refused without forced repair: '||q,false);
+  exception when others then insert into rf_res values('RF16 email route refused without forced repair: '||q,true);end;
+ end loop;
+end $$;
+-- RF17 catalog completeness: every authenticated-executable public function that writes owner-adjacent tables is in the reviewed list
+insert into rf_res select 'RF17 owner-adjacent writer functions equal the reviewed list: '||coalesce((select string_agg(proname,',' order by proname) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where nspname='public' and prokind='f' and has_function_privilege('authenticated',p.oid,'execute') and proname !~ '^(t_|_)' and pg_get_functiondef(p.oid) ~* '(insert into|update|delete from)\s+(public\.)?(staff_profiles|staff_page_access|branch_memberships|staff_permission_drafts)' and proname not in ('fn_admin_force_logout','fn_admin_invite_staff','fn_admin_set_staff_active','fn_admin_update_staff','fn_claim_staff_profile','fn_owner_register_hotel','fn_owner_save_permission_draft','fn_platform_staff_email_set')),'none'),
+ not exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where nspname='public' and prokind='f' and has_function_privilege('authenticated',p.oid,'execute') and proname !~ '^(t_|_)' and pg_get_functiondef(p.oid) ~* '(insert into|update|delete from)\s+(public\.)?(staff_profiles|staff_page_access|branch_memberships|staff_permission_drafts)' and proname not in ('fn_admin_force_logout','fn_admin_invite_staff','fn_admin_set_staff_active','fn_admin_update_staff','fn_claim_staff_profile','fn_owner_register_hotel','fn_owner_save_permission_draft','fn_platform_staff_email_set'));
+reset role;
+insert into rf_res select 'RF15 staff_profiles, memberships, page access and drafts unchanged after all operator direct writes', (select sp from rf_h)=(select md5(string_agg(t::text,'|' order by id)) from staff_profiles t) and (select bm from rf_h)=(select md5(string_agg(t::text,'|' order by staff_id,branch_id)) from branch_memberships t) and (select pa from rf_h) is not distinct from (select md5(string_agg(t::text,'|' order by staff_id)) from staff_page_access t) and (select pd from rf_h) is not distinct from (select md5(string_agg(t::text,'|' order by staff_id)) from staff_permission_drafts t);
 select case when ok then 'PASS' else 'FAIL' end as result,name from rf_res;
-do $$ begin if exists(select 1 from rf_res where ok is not true) or (select count(*) from rf_res)<>30 then raise exception 'RT FENCE FAILED';end if;end $$;
+do $$ begin if exists(select 1 from rf_res where ok is not true) or (select count(*) from rf_res)<>45 then raise exception 'RT FENCE FAILED';end if;end $$;
 rollback;
