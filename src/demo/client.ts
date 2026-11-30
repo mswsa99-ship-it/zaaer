@@ -10,6 +10,7 @@ import type { FinanceControls } from "../lib/financeControls";
  * like the real system. Nothing here talks to a server.
  */
 import { platformRpcs, DEMO_OPERATOR } from "./platform";
+import { operatorHeaders } from "../lib/operatorEntry";
 import { mayResumeConversation } from "../../supabase/functions/_shared/reception_scope";
 import { hashToken } from "./journey";
 import { currentGuestScope } from "../lib/guestScope";
@@ -86,8 +87,22 @@ function newSessionAt(authUserId: string): string { const sp = T("staff_profiles
 // ---------------------------------------------------------------------------
 // current staff context (mirrors fn_staff_id / fn_user_branch_ids / fn_require_*)
 // ---------------------------------------------------------------------------
+/** 0167 mirror: an ACTIVE platform operator with an entry for a live (not exited) hotel acts through that hotel's hidden system owner row (is_system, inactive on the
+ *  server). The operator entry wins over the same person's own staff row (SQL order). The header is only a selector; authority is the operator's own active entry. Suspended hotels are
+ *  enterable, as in the SQL (fn_operator_hotel checks exited_at only). */
+function operatorContext(): Row | null {
+  if (!session) return null;
+  if (!T("platform_operators").some((o) => o.auth_user_id === session!.user.id && o.is_active)) return null;
+  const org = operatorHeaders(session.user.id)["x-operator-hotel"];
+  if (!org) return null;
+  const o = byId("organizations", org);
+  if (!o || o.exited_at) return null;
+  return { id: "system-" + org, auth_user_id: null, organization_id: org, full_name: "إدارة النظام", email: "system-" + org + "@operator.invalid", phone: null, role: "owner", is_active: false, is_system: true };
+}
 function me(): Row | null {
   if (!session) return null;
+  // 0167 precedence as the SQL does it (fn_user_org_id / fn_current_role: the operator header is checked FIRST): a valid operator entry wins even over the same person's own staff row
+  const op = operatorContext(); if (op) return op;
   const s = T("staff_profiles").find((x) => x.auth_user_id === session!.user.id && x.is_active);
   // fn_session_ok (0040, decision 34): a session ended by a forced sign-out or a deactivation is refused on its next
   // request, whatever token it still holds; a session without the mark (signed in before the rule) has nothing to check
@@ -1145,7 +1160,7 @@ const rpcsMore: Record<string, (a: any) => any> = {
       vouchers: money ? T("financial_vouchers").filter((v) => v.reservation_id === r.id).sort((a, b) => (a.occurred_at < b.occurred_at ? -1 : a.occurred_at > b.occurred_at ? 1 : 0)).map((v) => { const x: Row = { ...v }; delete x.content_hash;
         x.created_by_name = staffName(v.created_by); x.original_number = byId("financial_vouchers", v.original_voucher_id)?.number ?? null;
         x.replaced_by_number = T("financial_vouchers").filter((o) => o.original_voucher_id === v.id).sort((a, b) => (a.created_at < b.created_at ? 1 : -1))[0]?.number ?? null; return x; }) : null,
-      invoices: money ? T("invoices").filter((i) => i.reservation_id === r.id).sort((a, b) => (a.issued_at < b.issued_at ? -1 : a.issued_at > b.issued_at ? 1 : 0)).map((i) => ({ id: i.id, number: i.number, status: i.status, scope: i.scope, origin: i.origin, version: i.version ?? 1,
+      invoices: money ? T("invoices").filter((i) => i.reservation_id === r.id).sort((a, b) => (a.issued_at < b.issued_at ? -1 : a.issued_at > b.issued_at ? 1 : 0)).map((i) => ({ id: i.id, number: i.number, status: i.status, scope: i.scope, origin: i.origin, version: i.version ?? 1, doc_kind: i.doc_kind ?? "invoice", credit_note_of: i.credit_note_of ?? null, replaces_invoice_id: i.replaces_invoice_id ?? null, credited: isCredited(i.id),
         subtotal_halalas: i.subtotal_halalas, tax_halalas: i.tax_halalas, total_halalas: i.total_halalas, issued_at: i.issued_at, issued_by: staffName(i.issued_by), updated_at: i.updated_at ?? null, updated_by: staffName(i.updated_by),
         cancelled_at: i.cancelled_at, cancel_reason: i.cancel_reason, period_from: i.period_from, period_to: i.period_to, bill_to: i.bill_to ?? {}, lines: i.snapshot?.lines ?? [], versions: i.versions ?? [] })) : null,
       invoicing: money ? { uninvoiced_halalas: uninvoicedValue(r.id) } : null,
@@ -1335,7 +1350,7 @@ const rpcsMore: Record<string, (a: any) => any> = {
       events: T("audit_events").filter((e) => e.correlation_id === p_trace && (e.category !== "security" || hasRole("owner"))).reverse()
         .map((e) => ({ action: e.action, entity_type: e.entity_type, entity_id: e.entity_id, actor_id: e.actor_id, actor_name: name(e.actor_id), source: e.source, result: e.result, created_at: e.created_at })) };
   },
-  fn_cancel_invoice: ({ p_invoice, p_reason }) => { requireRole("owner", "manager"); nonEmpty(p_reason, "reason"); const inv = byId("invoices", p_invoice); if (!inv) throw new Error("NOT_FOUND"); requireBranch(inv.branch_id); if (inv.status !== "issued") throw new Error("INVOICE_STATUS_INVALID");
+  fn_cancel_invoice: ({ p_invoice, p_reason }) => { requireRole("owner", "manager"); nonEmpty(p_reason, "reason"); const inv = byId("invoices", p_invoice); if (!inv) throw new Error("NOT_FOUND"); requireBranch(inv.branch_id); if (inv.status !== "issued" || (inv.doc_kind ?? "invoice") !== "invoice") throw new Error("INVOICE_STATUS_INVALID"); if (isCredited(inv.id)) throw new Error("INVOICE_ALREADY_CORRECTED");
     Object.assign(inv, { status: "cancelled", cancelled_at: nowISO(), cancelled_by: staffId(), cancel_reason: p_reason }); emit("invoices"); syncInvoiceMarkers(inv.reservation_id);
     addReview(inv.branch_id, "invoice_cancelled", "invoice", inv.id, inv.reservation_id, `إلغاء الفاتورة ${inv.number}`, p_reason, { number: inv.number, total_halalas: inv.total_halalas });
     audit(inv.branch_id, "invoice.cancelled", "invoice", inv.id, { before: { status: "issued" }, after: { status: "cancelled" }, reason: p_reason }); syncClosed(inv.reservation_id); return { ok: true }; },
@@ -1713,7 +1728,7 @@ function closureMissing(resId: string): string[] {
   if (f.balance_due > 0) v.push(`مبلغ مستحق ${sarText(f.balance_due)}`);
   if (f.credit > 0) v.push(`رصيد للضيف لم يُرد ${sarText(f.credit)}`);
   if (f.deposit_balance !== 0) v.push(`تأمين لم يُسوَّ ${sarText(f.deposit_balance)}`);
-  const u = uninvoicedValue(resId); if (u > 0) v.push(`قيمة لم تُفوتر ${sarText(u)}`); else if (u < 0) v.push(`الفواتير تزيد على قيمة الإقامة ${sarText(-u)}؛ عدّل الفاتورة`);
+  const u = uninvoicedValue(resId); if (u > 0) v.push(`قيمة لم تُفوتر ${sarText(u)}`); else if (u < 0) v.push(`الفواتير تزيد على قيمة الإقامة ${sarText(-u)}؛ صحّح الفاتورة`);
   return v;
 }
 /** Closes a departed stay once nothing is missing, and takes it back to «غادر» when something breaks (the triggers of 0033). */
@@ -1757,9 +1772,12 @@ function chargePart(resId: string, total: number, weighted: boolean, from: strin
   return mulDivRound(total, daysBetween(from, at), daysBetween(from, to));
 }
 /** what the issued invoices (but one being edited) carry of each line */
+/** 0166: a live invoice is issued, an invoice (not a credit note) and has no credit note against it */
+const isCredited = (id: string) => T("invoices").some((x) => x.credit_note_of === id);
+const isLive = (i: Row) => i.status === "issued" && (i.doc_kind ?? "invoice") === "invoice" && !isCredited(i.id);
 function invoicedShares(resId: string, exclude: string | null = null): Map<string, number> {
   const m = new Map<string, number>();
-  for (const i of T("invoices")) if (i.reservation_id === resId && i.status === "issued" && i.id !== exclude) for (const l of i.snapshot?.lines ?? []) m.set(l.charge_id, (m.get(l.charge_id) ?? 0) + Number(l.amount_halalas));
+  for (const i of T("invoices")) if (i.reservation_id === resId && isLive(i) && i.id !== exclude) for (const l of i.snapshot?.lines ?? []) m.set(l.charge_id, (m.get(l.charge_id) ?? 0) + Number(l.amount_halalas));
   return m;
 }
 /** a stay's lines in the order they were added, each tax line after its own line */
@@ -1794,12 +1812,12 @@ const sumShares = (sh: Share[], tax: boolean) => sh.filter((x) => (x.kind === "t
 /** the stay's value not yet carried by an issued invoice (negative: the invoices carry more than its lines) */
 function uninvoicedValue(resId: string): number {
   return T("reservation_charges").filter((c) => c.reservation_id === resId).reduce((a, c) => a + Number(c.total_halalas), 0)
-    - T("invoices").filter((i) => i.reservation_id === resId && i.status === "issued").reduce((a, i) => a + Number(i.total_halalas), 0);
+    - T("invoices").filter((i) => i.reservation_id === resId && isLive(i)).reduce((a, i) => a + Number(i.total_halalas), 0);
 }
 /** reservation_charges.invoice_id = the issued invoice that completed the line, or nothing (fn_sync_invoice_markers) */
 function syncInvoiceMarkers(resId: string) {
   const sums = new Map<string, number>(), last = new Map<string, Row>(); const at = (i: Row) => String(i.updated_at ?? i.issued_at);
-  for (const i of T("invoices")) if (i.reservation_id === resId && i.status === "issued") for (const l of i.snapshot?.lines ?? []) {
+  for (const i of T("invoices")) if (i.reservation_id === resId && isLive(i)) for (const l of i.snapshot?.lines ?? []) {
     sums.set(l.charge_id, (sums.get(l.charge_id) ?? 0) + Number(l.amount_halalas));
     const cur = last.get(l.charge_id); if (!cur || at(i) > at(cur) || (at(i) === at(cur) && i.id > cur.id)) last.set(l.charge_id, i);
   }
@@ -1812,7 +1830,7 @@ function syncInvoiceMarkers(resId: string) {
 }
 const OVERLAP = "INVOICE_PERIOD_OVERLAP: another invoice of this stay covers part of the period";
 function periodOverlap(resId: string, from: string, to: string, exclude: string | null) {
-  return T("invoices").some((i) => i.reservation_id === resId && i.status === "issued" && i.scope === "period" && i.id !== exclude && i.period_from < to && from < i.period_to);
+  return T("invoices").some((i) => i.reservation_id === resId && isLive(i) && i.scope === "period" && i.id !== exclude && i.period_from < to && from < i.period_to);
 }
 /** a day sent by the screen ("" or nothing: none) */
 function dayParam(v: unknown): string | null {
@@ -1946,39 +1964,56 @@ const rpcsInvoices: Record<string, (a: any) => any> = {
   },
   // an invoice edited with a reason (decision 26): its bill-to, its period, and its amounts, which follow the stay's lines as
   // they stand; the version before is kept in the invoice, and the edit waits in the owner's review list
+  // 0166: an issued invoice is never edited in place (the real database refuses it too); the screen calls fn_staff_correct_invoice
   fn_staff_edit_invoice: ({ p }) => {
     requireCap("invoice.edit");
+    if (!trimOrNull(p?.reason)) throw new Error("VALIDATION: reason");   // same order as the SQL: capability, reason, row, branch, status
+    const inv = byId("invoices", p?.invoice_id); if (!inv) throw new Error("NOT_FOUND"); requireBranch(inv.branch_id);
+    if (inv.status !== "issued" || (inv.doc_kind ?? "invoice") !== "invoice") throw new Error("INVOICE_STATUS_INVALID");
+    throw new Error("ISSUED_USE_CORRECTION");
+  },
+  // 0166: an issued invoice is corrected, never edited. One step: a credit note linked to the original (its full amounts) and a replacement
+  // with a new number. The replacement COPIES the original unless the caller asks for a recompute (recompute: true, or a period). Demo
+  // gate: owner or manager (the demo has no individual page grants, so the real database's individual-mode rule is not shown here).
+  fn_staff_correct_invoice: ({ p }) => {
+    requireRole("owner", "manager");
     const reason = trimOrNull(p?.reason); if (!reason) throw new Error("VALIDATION: reason");
     const inv = byId("invoices", p?.invoice_id); if (!inv) throw new Error("NOT_FOUND"); requireBranch(inv.branch_id); const r = byId("reservations", inv.reservation_id)!;
-    if (inv.status !== "issued") throw new Error("INVOICE_STATUS_INVALID");
-    let pf: string = inv.period_from, pt: string = inv.period_to;
-    if (inv.scope === "period") {
-      pf = dayParam(p.from) ?? inv.period_from; pt = dayParam(p.to) ?? inv.period_to;
-      if (pt <= pf) throw new Error("VALIDATION: period"); if (periodOverlap(r.id, pf, pt, inv.id)) throw new Error(OVERLAP);
-    }
+    if (inv.status !== "issued" || (inv.doc_kind ?? "invoice") !== "invoice") throw new Error("INVOICE_STATUS_INVALID");
+    if (isCredited(inv.id)) throw new Error("INVOICE_ALREADY_CORRECTED");
     let bt: Row = { ...(inv.bill_to ?? {}) };
     if (p.bill_to && typeof p.bill_to === "object" && !Array.isArray(p.bill_to)) {
-      // a key sent empty is cleared
       if ("name" in p.bill_to) bt.name = trimOrNull(p.bill_to.name); if ("note" in p.bill_to) bt.note = trimOrNull(p.bill_to.note);
       bt = stripNulls(bt); if (!bt.name) throw new Error("VALIDATION: bill_to_name");
     }
-    const sh = invoiceShares(r.id, inv.scope === "period" ? pf : null, inv.scope === "period" ? pt : null, inv.id);
-    if (!sh.length) throw new Error("NOTHING_TO_INVOICE");
-    const sub = sumShares(sh, false), tax = sumShares(sh, true); if (sub + tax <= 0) throw new Error("INVOICE_NOT_POSITIVE");
-    const lines = sh.map(shareLine);
+    // as the SQL does: nullif(text, '') for the dates, and a boolean cast that accepts true/t/yes/on/1 and refuses anything else
+    const given = (v: unknown) => v != null && String(v) !== "";
+    const asBool = (v: unknown): boolean => { if (v == null) return false; if (typeof v === "boolean") return v; const t = String(v).trim().toLowerCase();
+      if (["true", "t", "yes", "y", "on", "1"].includes(t)) return true; if (["false", "f", "no", "n", "off", "0"].includes(t)) return false; throw new Error(`invalid input syntax for type boolean: "${String(v)}"`); };
+    const recompute = asBool(p.recompute) || given(p.from) || given(p.to);
+    let pf: string = inv.period_from, pt: string = inv.period_to, lines: Row[] = inv.snapshot?.lines ?? [], sub = Number(inv.subtotal_halalas), tax = Number(inv.tax_halalas);
+    if (recompute) {
+      if (inv.scope === "period") { pf = (given(p.from) ? dayParam(p.from) : null) ?? inv.period_from; pt = (given(p.to) ? dayParam(p.to) : null) ?? inv.period_to; if (pt <= pf) throw new Error("VALIDATION: period"); if (periodOverlap(r.id, pf, pt, inv.id)) throw new Error(OVERLAP); }
+      const sh = invoiceShares(r.id, inv.scope === "period" ? pf : null, inv.scope === "period" ? pt : null, inv.id);
+      if (!sh.length) throw new Error("NOTHING_TO_INVOICE");
+      sub = sumShares(sh, false); tax = sumShares(sh, true); if (sub + tax <= 0) throw new Error("INVOICE_NOT_POSITIVE"); lines = sh.map(shareLine);
+    }
     const shares = (ls: Row[]) => JSON.stringify(ls.map((l) => [String(l.charge_id), String(l.amount_halalas)]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)));
-    if (shares(inv.snapshot?.lines ?? []) === shares(lines) && pf === inv.period_from && pt === inv.period_to && canon(bt) === canon(inv.bill_to)) return { ok: true, unchanged: true, id: inv.id, number: inv.number, version: inv.version };
-    const prev = { version: inv.version, period_from: inv.period_from, period_to: inv.period_to, bill_to: inv.bill_to, subtotal_halalas: inv.subtotal_halalas, tax_halalas: inv.tax_halalas, total_halalas: inv.total_halalas,
-      lines: inv.snapshot?.lines ?? [], since: inv.updated_at ?? inv.issued_at, by: staffName(inv.updated_by ?? inv.issued_by), replaced_at: nowISO(), replaced_by: staffName(staffId()), reason };
-    Object.assign(inv, { versions: [...(inv.versions ?? []), prev], version: inv.version + 1, period_from: pf, period_to: pt, bill_to: bt,
-      snapshot: { ...inv.snapshot, lines, bill_to: bt, period: { from: pf, to: pt, scope: inv.scope, requested: inv.scope === "period" }, charge_ids: lines.map((l) => l.charge_id) },
-      subtotal_halalas: sub, tax_halalas: tax, total_halalas: sub + tax, updated_at: nowISO(), updated_by: staffId() });
-    emit("invoices"); syncInvoiceMarkers(r.id);
-    addReview(inv.branch_id, "invoice_edited", "invoice", inv.id, r.id, `تعديل الفاتورة ${inv.number} (الإصدار ${inv.version})`, reason,
-      { number: inv.number, version: inv.version, before_total_halalas: prev.total_halalas, after_total_halalas: inv.total_halalas, before_period: [prev.period_from, prev.period_to], after_period: [pf, pt] });
-    audit(inv.branch_id, "invoice.edited", "invoice", inv.id, { before: { version: prev.version, total_halalas: prev.total_halalas, period_from: prev.period_from, period_to: prev.period_to, bill_to: prev.bill_to }, after: { version: inv.version, total_halalas: inv.total_halalas, period_from: pf, period_to: pt, bill_to: bt }, reason });
-    syncClosed(r.id);
-    return { ok: true, unchanged: false, id: inv.id, number: inv.number, version: inv.version, total_halalas: inv.total_halalas };
+    if (shares(inv.snapshot?.lines ?? []) === shares(lines) && pf === inv.period_from && pt === inv.period_to && canon(bt) === canon(inv.bill_to)) return { ok: true, unchanged: true, id: inv.id, number: inv.number };
+    return atomically(() => {
+      const cn: Row = { ...inv, id: uid(), number: nextNumber("INV"), doc_kind: "credit_note", origin: "credit_note", credit_note_of: inv.id, replaces_invoice_id: null, status: "issued", version: 1, versions: [],
+        snapshot: { ...inv.snapshot }, issued_by: staffId(), issued_at: nowISO(), updated_at: null, updated_by: null, cancelled_by: null, cancelled_at: null, cancel_reason: null };
+      T("invoices").push(cn);
+      const rep: Row = { ...inv, id: uid(), number: nextNumber("INV"), doc_kind: "invoice", credit_note_of: null, replaces_invoice_id: inv.id, status: "issued", version: 1, versions: [], period_from: pf, period_to: pt, bill_to: bt,
+        snapshot: { ...inv.snapshot, lines, bill_to: bt, period: { from: pf, to: pt, scope: inv.scope, requested: inv.scope === "period" }, charge_ids: lines.map((l) => l.charge_id) },
+        subtotal_halalas: sub, tax_halalas: tax, total_halalas: sub + tax, issued_by: staffId(), issued_at: nowISO(), updated_at: null, updated_by: null, cancelled_by: null, cancelled_at: null, cancel_reason: null };
+      T("invoices").push(rep); emit("invoices"); syncInvoiceMarkers(r.id);
+      addReview(inv.branch_id, "invoice_corrected", "invoice", rep.id, r.id, `تصحيح الفاتورة ${inv.number}: إشعار دائن ${cn.number} وفاتورة بديلة ${rep.number}`, reason, { number: inv.number, credit_note_number: cn.number, replacement_number: rep.number, before_total_halalas: inv.total_halalas, after_total_halalas: rep.total_halalas });
+      audit(inv.branch_id, "invoice.credit_note", "invoice", cn.id, { after: { number: cn.number, credit_note_of: inv.number, total_halalas: cn.total_halalas, reason } });
+      audit(inv.branch_id, "invoice.corrected", "invoice", rep.id, { before: { number: inv.number, total_halalas: inv.total_halalas }, after: { number: rep.number, credit_note_number: cn.number, total_halalas: rep.total_halalas, reason } });
+      syncClosed(r.id);
+      return { ok: true, unchanged: false, original_id: inv.id, original_number: inv.number, credit_note_id: cn.id, credit_note_number: cn.number, id: rep.id, number: rep.number, total_halalas: rep.total_halalas };
+    });
   },
   // «تصحيح سند» (decision 11): the original cancelled and its replacement issued in one step, with a reason, through the
   // same checks as any new voucher, linked to it. The supervisor: the vouchers they issued, within 24 hours

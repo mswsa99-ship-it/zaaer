@@ -18,7 +18,18 @@ export function platformRpcs(c:Context){
  const requireOwner=()=>{const o=owner();if(o?.role!=='owner')throw new Error('FORBIDDEN: hotel owner required');return o;};
  return {
   fn_platform_operator_id:()=>operator(),
+  fn_operator_enter:(a:{p_org?:string})=>{requireOperator();if(!T('organizations').some(o=>o.id===a?.p_org&&!o.exited_at))throw new Error('NOT_FOUND');return {ok:true};},
   fn_platform_hotels:()=>{requireOperator();return T('organizations').map(o=>({id:o.id,name_ar:o.name_ar,slug:o.guest_slug??o.id,status:o.platform_status??'active',branches:T('branches').filter(b=>b.organization_id===o.id).length,pending_owner_id:T('staff_profiles').find(s=>s.organization_id===o.id&&s.role==='owner'&&s.is_active&&!s.auth_user_id)?.id??null,owner_invited:T('staff_profiles').some(s=>s.organization_id===o.id&&s.role==='owner'&&!!s.auth_user_id),...demoActivity(o)}));},
+  // Demo mirror of fn_platform_dormancy_report (0169): same verdict vocabulary, derived from demo data. Alert only; never writes.
+  fn_platform_dormancy_report:()=>{requireOperator();return T('organizations').filter(o=>!o.exited_at).map(o=>{
+   const has=(t:string,f:(r:Row)=>boolean=()=>true)=>{try{return T(t).some(r=>r.organization_id===o.id&&f(r));}catch{return false;}};
+   const steps:Record<string,boolean>={s01_hotel:true,s02_active_branch:has('branches',b=>String(b.created_at??'')>String(o.created_at??'')),s03_unit_type:has('room_categories'),s04_unit:has('rooms'),s05_policy:has('property_policies')||has('policy_masters'),s06_facility:has('facilities'),s07_task_type:has('task_types'),s08_service_or_product:has('service_definitions')||has('products'),s09_pricing_availability:has('rate_calendar')||has('rate_restrictions')||has('season_rules'),s10_staff_invite:T('staff_profiles').some(s=>s.organization_id===o.id&&s.role!=='owner')};
+   const pct=Object.values(steps).filter(Boolean).length*10;
+   const acts=T('audit_events').filter(a=>a.organization_id===o.id).map(a=>String(a.created_at)).concat(String(o.created_at??'')).sort();
+   const last=acts[acts.length-1];const old=!last||Date.now()-new Date(last).getTime()>=30*86400e3;
+   const prot=has('reservations')||has('invoices');
+   const verdict=!old?'active_within_30d':prot?'exempt_reservations':pct>10?'alert_only_over_10pct':'dormant_review_alert';
+   return {id:o.id,name_ar:o.name_ar,slug:o.guest_slug,org_created_at:o.created_at,old_account_status:'unknown',owner_email:T('staff_profiles').find(s=>s.organization_id===o.id&&s.role==='owner')?.email??null,steps,completion_pct:pct,last_login_at:null,counter_start:last,verdict,verdict_reasons:verdict==='dormant_review_alert'?['completion <=10%','no login or data creation for 30 days','ALERT ONLY: the operator decides; this function deletes nothing']:[]};});},
   fn_platform_create_hotel:()=>{throw new Error('OWNER_SELF_SIGNUP_REQUIRED');},
   fn_owner_register_hotel:({p}:{p:Row})=>c.atomic(()=>{
    const auth=user();if(!auth||operator())throw new Error('FORBIDDEN');const account=T('demo_auth_users').find(a=>a.id===auth&&a.confirmed);if(!account)throw new Error('EMAIL_NOT_CONFIRMED');

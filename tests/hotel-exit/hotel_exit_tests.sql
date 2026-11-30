@@ -120,7 +120,7 @@ begin
     not exists (
       select 1 from information_schema.columns c
        where c.table_schema = 'public' and c.column_name = 'organization_id'
-         and c.table_name not in ('platform_events', 'platform_support_grants', 'hotel_exit_archives', 'hotel_exit_rows')
+         and c.table_name not in ('platform_events', 'platform_support_grants', 'hotel_exit_archives', 'hotel_exit_rows', 'hotel_exit_restore_jobs')
          and c.table_name not in (select table_name from fn_hotel_exit_tables()))
     and not exists (
       select 1 from fn_hotel_exit_tables() x
@@ -208,7 +208,8 @@ begin
   insert into xe_ctx values ('manifest_rows1', m->'totals'->>'rows');
   perform xe_record('X3.2 the manifest counts match the live tables',
     (m->'tables'->'reservations'->>'rows')::int = 1 and (m->'tables'->'rooms'->>'rows')::int = 1
-    and (m->'tables'->'staff_profiles'->>'rows')::int = 2 and (m->'tables'->'guest_profiles'->>'rows')::int = 1
+    -- 0167: the hotel's hidden system staff row is part of its data and travels with it: 2 people + 1 system row (was 2 before 0167)
+    and (m->'tables'->'staff_profiles'->>'rows')::int = 3 and (m->'tables'->'guest_profiles'->>'rows')::int = 1
     and (m->'tables'->'branches'->>'rows')::int = 1 and (m->'tables'->'conversations'->>'rows')::int = 1
     and (m->'retained'->'organizations'->>'rows')::int = 1,
     (select string_agg(key || '=' || (value->>'rows'), ' ') from jsonb_each(m->'tables') where (value->>'rows')::int > 0));
@@ -486,7 +487,7 @@ select xe_login('a2000000-0000-0000-0000-00000000000a');
 set local role authenticated;
 do $$ declare e text; v jsonb; begin
   begin perform fn_hotel_exit_restore('12000000-0000-0000-0000-00000000000a', (select x.v::uuid from xe_ctx x where x.k = 'archive4'), '12000000-0000-0000-0000-00000000000a'); exception when others then e := sqlerrm; end;
-  perform xe_record('X9.11 a second restore of the same copy is refused', e = 'EXIT: not_deleted', e);
+  perform xe_record('X9.11 a second restore of the same copy is refused', e = 'EXIT: already_restored', e);
   v := fn_hotel_exit_verify((select x.v::uuid from xe_ctx x where x.k = 'archive4'));
   perform xe_record('X9.12 the restored hotel verifies against the copy', (v->>'ok')::boolean, v::text);
   -- and the whole cycle can start again on the restored hotel: deleting it now needs the order again

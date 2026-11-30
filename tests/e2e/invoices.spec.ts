@@ -92,8 +92,11 @@ test.describe("invoices, voucher correction and the review list (phase 4)", () =
     await expect(page.getByRole("button", { name: "إنشاء فاتورة" })).toHaveCount(0);
   });
 
-  test("IU02 an invoice is edited with a reason: the bill-to changes, the version before is kept and shown", async ({ page, loginAs, go }) => {
-    await loginAs("supervisor");
+  // 0166 (user 29 Nov 19:04 and 19:17): an issued invoice is never edited; a correction is a linked credit note plus a replacement.
+  // Before: IU02 edited in place (version 2, versions kept) as the supervisor. After: the same intent through the correction, as the
+  // manager (the legacy gate is owner/manager). Replacement coverage: original untouched and linked, reason required, refusal shown.
+  test("IU02 an issued invoice is corrected with a reason: a credit note and a replacement are issued, the original stays, linked", async ({ page, loginAs, go }) => {
+    await loginAs("manager");
     await openByRoom(page, go, "205", "confirmed");
     await page.getByRole("button", { name: "إنشاء فاتورة" }).click();
     let dlg = page.getByRole("dialog");
@@ -101,21 +104,46 @@ test.describe("invoices, voucher correction and the review list (phase 4)", () =
     await dlg.getByRole("button", { name: "إنشاء", exact: true }).click();
     await expect(dlg).toBeHidden();
     const row = page.getByTestId(/^invoice-INV-/).first();
-    await row.getByRole("button", { name: "تعديل" }).click();
+    const original = (await row.locator("span.font-mono").first().innerText()).trim();
+    await row.getByRole("button", { name: "تصحيح" }).click();
     dlg = page.getByRole("dialog");
     await dlg.getByLabel("اسم العميل على الفاتورة").fill("شركة الأفق للتجارة");
     // without a reason: refused, and the form keeps what was typed
-    await dlg.getByRole("button", { name: "حفظ التعديل" }).click();
+    await dlg.getByRole("button", { name: "إصدار إشعار دائن وفاتورة بديلة" }).click();
     await expect(dlg.getByText("يجب كتابة سبب.")).toBeVisible();
     await expect(dlg.getByLabel("اسم العميل على الفاتورة")).toHaveValue("شركة الأفق للتجارة");
     await dlg.locator("textarea").fill("طلب الضيف إصدارها باسم جهة عمله");
-    await dlg.getByRole("button", { name: "حفظ التعديل" }).click();
+    await dlg.getByRole("button", { name: "إصدار إشعار دائن وفاتورة بديلة" }).click();
     await expect(dlg).toBeHidden();
-    await expect(row).toContainText("الإصدار 2");
-    await expect(row).toContainText("شركة الأفق للتجارة");
-    await row.getByRole("button", { name: "عرض" }).click();
-    await expect(row.getByTestId("invoice-versions")).toContainText("الإصدار 1");
-    await expect(row.getByTestId("invoice-versions")).toContainText("طلب الضيف إصدارها باسم جهة عمله");
+    const all = page.getByTestId(/^invoice-INV-/);
+    await expect(all).toHaveCount(3);
+    const orig = page.getByTestId(`invoice-${original}`);
+    await expect(orig).toContainText("مصحّحة بإشعار دائن");
+    await expect(orig.getByRole("button", { name: "تصحيح" })).toHaveCount(0);
+    await expect(orig.getByRole("button", { name: "إلغاء" })).toHaveCount(0);
+    const note = all.filter({ hasText: "إشعار دائن" }).filter({ hasNotText: "مصحّحة" });
+    await expect(note).toHaveCount(1);
+    const repl = all.filter({ hasText: "بديلة" });
+    await expect(repl).toHaveCount(1);
+    await expect(repl).toContainText("شركة الأفق للتجارة");
+    await orig.getByRole("button", { name: "عرض" }).click();
+    await expect(orig.getByTestId("invoice-links")).toContainText("أُلغيت بالإشعار الدائن");
+    await expect(orig.getByTestId("invoice-links")).toContainText("وحلّت محلها الفاتورة");
+    await repl.getByRole("button", { name: "عرض" }).click();
+    await expect(repl.getByTestId("invoice-links")).toContainText(`بديلة عن الفاتورة ${original}`);
+  });
+
+  test("IU02b the supervisor (legacy mode) is not offered the correction: the gate is owner or manager", async ({ page, loginAs, go }) => {
+    await loginAs("supervisor");
+    await openByRoom(page, go, "205", "confirmed");
+    await page.getByRole("button", { name: "إنشاء فاتورة" }).click();
+    const dlg = page.getByRole("dialog");
+    await expect.poll(() => previewTotal(dlg)).toBeGreaterThan(0);
+    await dlg.getByRole("button", { name: "إنشاء", exact: true }).click();
+    await expect(dlg).toBeHidden();
+    const row = page.getByTestId(/^invoice-INV-/).first();
+    await expect(row).toBeVisible();
+    await expect(row.getByRole("button", { name: "تصحيح" })).toHaveCount(0);
   });
 
   test("IU03 «تصحيح سند»: the supervisor corrects the voucher they just issued — the original stays, cancelled, linked to its replacement", async ({ page, loginAs, go }) => {

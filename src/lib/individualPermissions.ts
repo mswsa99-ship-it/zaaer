@@ -28,3 +28,11 @@ export function parseIndividualPermissions(value: unknown): IndividualPermission
  if (data.mode !== "individual" || !validatePageGrants(data.pages) || !Array.isArray(data.sensitive) || !data.sensitive.every(v => typeof v === "string") || !Number.isSafeInteger(data.revision) || (data.revision as number) < 1) throw new Error("Invalid individual grants");
  return { mode: "individual", pages: data.pages, sensitive: data.sensitive, revision: data.revision as number, homePage: typeof data.home_page === "string" ? data.home_page : null };
 }
+
+/** Mirrors the fn_staff_correct_invoice gate (0166): the owner; in individual mode the page action
+ * /staff/payments delete; in legacy mode the roles owner/manager. Any other state offers nothing (fail closed). */
+export function canOfferInvoiceCorrection(role: string | undefined, grants: IndividualPermissions | null | undefined): boolean {
+  if (role === "owner") return true;
+  if (grants?.mode === "individual") return individualAllows(grants, "/staff/payments", "delete");
+  return grants?.mode === "legacy" && role === "manager";
+}

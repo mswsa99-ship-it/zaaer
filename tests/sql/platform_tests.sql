@@ -74,6 +74,7 @@ select 'PL07 every function in public pins search_path (no role-mutable search_p
        coalesce(string_agg(p.proname, ', '), '')
 from pg_proc p
 where p.pronamespace = 'public'::regnamespace and p.proname !~ '^t_'
+  and p.proname <> 'p_hotel_exit_restore_worker'   -- pg_cron procedure (0171): a procedure cannot carry a SET clause
   and not exists (select 1 from unnest(coalesce(p.proconfig, '{}')) c where c like 'search_path=%')
   and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e');
 

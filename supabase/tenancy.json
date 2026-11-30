@@ -374,6 +374,10 @@
     "hotel_exit_rows": {
       "scope": "hotel"
     },
+    "hotel_exit_restore_jobs": {
+      "scope": "hotel",
+      "note": "Background restore job queue (0171); operator/definer functions only, no direct tenant access"
+    },
     "staff_permission_drafts": {
       "scope": "hotel",
       "note": "Owner-only draft grants, inactive until complete enforcement rollout."
@@ -396,6 +400,10 @@
     "platform_activity_meta": {
       "scope": "platform",
       "note": "48h inactivity alert: refresh-throttle singleton; operator-only bookkeeping"
+    },
+    "hotel_exit_restore_marker": {
+      "scope": "platform",
+      "note": "0170 hotel-exit restore marker: private, transaction-keyed, written only by fn_hotel_exit_restore, no client grants; never tenant data"
     }
   }
 }

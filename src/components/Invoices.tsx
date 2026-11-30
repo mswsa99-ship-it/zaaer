@@ -19,21 +19,14 @@ import { PrintButton, stayPrintContext } from "./PrintButton";
 import { buildInvoicePrint, type PrintContext } from "../lib/printDocs";
 import { useBranches } from "../lib/branch";
 import { useAuth } from "../lib/auth";
+import { invoiceLinks } from "../lib/invoiceLinks";
+import { invoiceDefaults } from "../lib/invoiceDefaults";
 
 const sar = (h: number | undefined | null) => formatCurrency((h ?? 0) / 100);
 
 export const INVOICE_ORIGIN_AR: Record<Invoice["origin"], string> = { manual: "يدوية", checkout: "تلقائية عند المغادرة", deposit_settled: "تلقائية عند تسوية التأمين" };
 /** How an invoice came: a partial invoice for a period, everything left by hand, or one of the two automatic ones. */
-export const invoiceKindLabel = (i: Pick<Invoice, "scope" | "origin">) => (i.origin !== "manual" ? INVOICE_ORIGIN_AR[i.origin] : i.scope === "period" ? "جزئية لفترة" : "كل ما لم يُفوتر");
-
-/** A new invoice starts with the whole stay — after the last partial invoice, when there is one; everything left once the
- *  partial invoices reach the departure. */
-function invoiceDefaults(d: ReservationDetail): { mode: "period" | "remaining"; from: string; to: string } {
-  const r = d.reservation;
-  const last = (d.invoices ?? []).filter((i) => i.status === "issued" && i.scope === "period").map((i) => i.period_to).sort().pop() ?? null;
-  if (last && last >= r.check_out) return { mode: "remaining", from: r.check_in, to: r.check_out };
-  return { mode: "period", from: last && last > r.check_in ? last : r.check_in, to: r.check_out };
-}
+export const invoiceKindLabel = (i: Pick<Invoice, "scope" | "origin"> & { doc_kind?: Invoice["doc_kind"] }) => (i.doc_kind === "credit_note" ? "إشعار دائن" : i.origin !== "manual" ? INVOICE_ORIGIN_AR[i.origin] : i.scope === "period" ? "جزئية لفترة" : "كل ما لم يُفوتر");
 
 function Info({ label, value, ltr }: { label: string; value: string; ltr?: boolean }) {
   return <div className="min-w-0"><dt className="text-[11px] text-ink-400">{label}</dt><dd className="truncate font-medium text-ink-800" dir={ltr ? "ltr" : undefined}>{value}</dd></div>;
@@ -156,24 +149,24 @@ export function InvoiceDialog({ open, d, onClose, onDone }: { open: boolean; d: 
   );
 }
 
-/** The edit, with a reason (decision 26): the bill-to, the period of a partial invoice; the amounts follow the lines. */
+/** The correction of an issued invoice (never an in-place edit): a linked credit note for the original and a replacement invoice with a new number, with a reason. The replacement keeps the original amounts unless a recompute is asked for. */
 function EditInvoiceDialog({ inv, onClose, onDone }: { inv: Invoice | null; onClose: () => void; onDone: () => Promise<void> }) {
   const open = !!inv;
   const [name, setName] = useState(""); const [note, setNote] = useState("");
-  const [from, setFrom] = useState(""); const [to, setTo] = useState(""); const [reason, setReason] = useState("");
+  const [from, setFrom] = useState(""); const [to, setTo] = useState(""); const [reason, setReason] = useState(""); const [recompute, setRecompute] = useState(false);
   useEffect(() => {
     if (!inv) return;
-    setName(inv.bill_to?.name ?? ""); setNote(inv.bill_to?.note ?? ""); setFrom(inv.period_from); setTo(inv.period_to); setReason("");
+    setName(inv.bill_to?.name ?? ""); setNote(inv.bill_to?.note ?? ""); setFrom(inv.period_from); setTo(inv.period_to); setReason(""); setRecompute(false);
   }, [inv]);
   const period = inv?.scope === "period";
-  const { pv, error } = usePreview(open, inv ? (period ? { invoice_id: inv.id, from, to } : { invoice_id: inv.id }) : null);
+  const { pv, error } = usePreview(open && recompute, inv ? (period ? { invoice_id: inv.id, from, to } : { invoice_id: inv.id }) : null);
   if (!inv) return null;
   return (
-    <Modal open={open} title={`تعديل الفاتورة ${inv.number}`} onClose={onClose} wide>
+    <Modal open={open} title={`تصحيح الفاتورة ${inv.number}`} onClose={onClose} wide>
       <ActionForm onSubmit={async () => {
         if (!reason.trim()) throw new Error("VALIDATION: reason");
         if (!name.trim()) throw new Error("VALIDATION: bill_to_name");
-        const res = await invoiceApi.edit({ invoice_id: inv.id, reason: reason.trim(), bill_to: { name: name.trim(), note: note.trim() }, ...(period ? { from, to } : {}) });
+        const res = await invoiceApi.correct({ invoice_id: inv.id, reason: reason.trim(), bill_to: { name: name.trim(), note: note.trim() }, ...(recompute ? (period ? { recompute: true, from, to } : { recompute: true }) : {}) });
         if (res.unchanged) throw new Error("INVOICE_UNCHANGED");
         await onDone();
       }}>
@@ -182,18 +175,19 @@ function EditInvoiceDialog({ inv, onClose, onDone }: { inv: Invoice | null; onCl
             <Field label="اسم العميل على الفاتورة"><input className="input" value={name} onChange={(e) => setName(e.target.value)} aria-label="اسم العميل على الفاتورة" /></Field>
             <Field label="ملاحظة على الفاتورة"><input className="input" value={note} onChange={(e) => setNote(e.target.value)} aria-label="ملاحظة على الفاتورة" /></Field>
           </div>
-          {period && (
+          <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={recompute} onChange={(e) => setRecompute(e.target.checked)} data-testid="correct-recompute" /> إعادة احتساب الفاتورة من بنود الإقامة الآن</label>
+          {recompute && period && (
             <div className="grid grid-cols-2 gap-3">
               <Field label="الفترة من"><input type="date" className="input" dir="ltr" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="الفترة من" /></Field>
               <Field label="إلى"><input type="date" className="input" dir="ltr" value={to} min={from} onChange={(e) => setTo(e.target.value)} aria-label="الفترة إلى" /></Field>
             </div>
           )}
-          <p className="text-xs text-ink-500">المبالغ تتبع بنود الإقامة كما هي الآن ولا تُكتب يدويًا. الإجمالي الحالي <span dir="ltr">{sar(inv.total_halalas)}</span>{pv?.ok ? <> ← بعد التعديل <span dir="ltr">{sar(pv.total_halalas)}</span></> : null}.</p>
-          <PreviewBox pv={pv} error={error} />
+          <p className="text-xs text-ink-500">{recompute ? <>الفاتورة البديلة تحمل بنود الإقامة كما هي الآن. الإجمالي الحالي <span dir="ltr">{sar(inv.total_halalas)}</span>{pv?.ok ? <> ← الإجمالي الجديد <span dir="ltr">{sar(pv.total_halalas)}</span></> : null}.</> : <>الفاتورة البديلة تحمل البنود والإجمالي نفسها (<span dir="ltr">{sar(inv.total_halalas)}</span>)، ويتغير ما تغيّر هنا فقط.</>}</p>
+          {recompute && <PreviewBox pv={pv} error={error} />}
           <ReasonInput value={reason} onChange={setReason} />
-          <p className="text-xs text-ink-400">يُحفظ الإصدار السابق كما هو، ويظهر التعديل في قائمة «بحاجة لمراجعة وتدقيق» للمالك.</p>
+          <p className="text-xs text-ink-400">تبقى الفاتورة الأصلية كما هي، ويصدر إشعار دائن مرتبط بها وفاتورة بديلة برقم جديد، ويظهر التصحيح في قائمة «بحاجة لمراجعة وتدقيق» للمالك.</p>
         </div>
-        <Submit label="حفظ التعديل" onCancel={onClose} />
+        <Submit label="إصدار إشعار دائن وفاتورة بديلة" onCancel={onClose} />
       </ActionForm>
     </Modal>
   );
@@ -215,14 +209,16 @@ function CancelInvoiceDialog({ inv, onClose, onDone }: { inv: Invoice | null; on
 }
 
 /** One invoice: how it came, its period and version, its total; its lines and earlier versions on «عرض». */
-function InvoiceRow({ inv, ctx, canEdit, canCancel, onEdit, onCancel }: { inv: Invoice; ctx: PrintContext; canEdit: boolean; canCancel: boolean; onEdit: () => void; onCancel: () => void }) {
+function InvoiceRow({ inv, links, ctx, canEdit, canCancel, onEdit, onCancel }: { inv: Invoice; links: string; ctx: PrintContext; canEdit: boolean; canCancel: boolean; onEdit: () => void; onCancel: () => void }) {
   const [shown, setShown] = useState(false);
   const issued = inv.status === "issued";
+  const creditNote = inv.doc_kind === "credit_note";
+  const actionable = issued && !creditNote && !inv.credited;   // 0166: a credit note and a corrected invoice take no further edit or cancel
   return (
     <div className="py-2.5" data-testid={`invoice-${inv.number}`}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
         <span className="font-mono text-xs">{inv.number}</span>
-        <Badge className="bg-ink-100 text-ink-600">{invoiceKindLabel(inv)}</Badge>
+        <Badge className="bg-ink-100 text-ink-600">{invoiceKindLabel(inv)}{inv.credited ? " · مصحّحة بإشعار دائن" : ""}{inv.replaces_invoice_id ? " · بديلة" : ""}</Badge>
         {inv.version > 1 && <Badge className="bg-brand-500/10 text-brand-700">الإصدار {inv.version}</Badge>}
         <span dir="ltr" className="text-xs text-ink-500">{inv.period_from} → {inv.period_to}</span>
         {inv.bill_to?.name && <span className="min-w-0 truncate text-xs text-ink-500">{inv.bill_to.name}</span>}
@@ -230,15 +226,16 @@ function InvoiceRow({ inv, ctx, canEdit, canCancel, onEdit, onCancel }: { inv: I
         {issued ? <Badge className="bg-success-500/10 text-success-600">صادرة</Badge> : <Badge className="bg-danger-500/10 text-danger-600">ملغاة</Badge>}
         <div className="flex gap-1">
           <button type="button" onClick={() => setShown((x) => !x)} className="btn-ghost px-2 py-1 text-[11px]" aria-expanded={shown}>{shown ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />} {shown ? "إخفاء" : "عرض"}</button>
-          <PrintButton testId={`print-invoice-${inv.number}`} reservationId={ctx.reservationId} build={(f, identity) => buildInvoicePrint({ ...inv, kindLabel: `فاتورة — ${invoiceKindLabel(inv)}`, lines: inv.lines.map((l) => ({ description: l.description, quantity: l.quantity, unit_price_halalas: l.unit_price_halalas, amount_halalas: l.amount_halalas })) }, { ...ctx, identity }, f)} />
-          {issued && canEdit && <button type="button" onClick={onEdit} className="btn-ghost px-2 py-1 text-[11px]"><PencilLine className="h-3.5 w-3.5" /> تعديل</button>}
-          {issued && canCancel && <button type="button" onClick={onCancel} className="btn-ghost px-2 py-1 text-[11px] text-danger-600"><Ban className="h-3.5 w-3.5" /> إلغاء</button>}
+          <PrintButton testId={`print-invoice-${inv.number}`} reservationId={ctx.reservationId} build={(f, identity) => buildInvoicePrint({ ...inv, relation: links, docKind: inv.doc_kind, kindLabel: creditNote ? "إشعار دائن" : `فاتورة: ${invoiceKindLabel(inv)}`, lines: inv.lines.map((l) => ({ description: l.description, quantity: l.quantity, unit_price_halalas: l.unit_price_halalas, amount_halalas: l.amount_halalas })) }, { ...ctx, identity }, f)} />
+          {actionable && canEdit && <button type="button" onClick={onEdit} className="btn-ghost px-2 py-1 text-[11px]" data-testid={`correct-${inv.number}`}><PencilLine className="h-3.5 w-3.5" /> تصحيح</button>}
+          {actionable && canCancel && <button type="button" onClick={onCancel} className="btn-ghost px-2 py-1 text-[11px] text-danger-600"><Ban className="h-3.5 w-3.5" /> إلغاء</button>}
         </div>
       </div>
       {shown && (
         <div className="mt-2 space-y-2">
           <p className="text-[11px] text-ink-400">
             أصدرها {inv.issued_by ?? "النظام"} · {formatDateTime(inv.issued_at)}
+            {links && <span data-testid="invoice-links"> · {links}</span>}
             {inv.updated_at ? ` · آخر تعديل ${inv.updated_by ?? ""} · ${formatDateTime(inv.updated_at)}` : ""}
             {inv.bill_to?.note ? ` · ${inv.bill_to.note}` : ""}
             {inv.cancelled_at ? ` · أُلغيت ${formatDateTime(inv.cancelled_at)}: ${inv.cancel_reason ?? ""}` : ""}
@@ -277,11 +274,11 @@ export function InvoiceList({ d, canEdit, canCancel, onDone }: { d: ReservationD
       <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-ink-700">الفواتير</h3>
         {left > 0 && <span className="text-xs text-warning-700" data-testid="uninvoiced">لم يُفوتر بعد: <span dir="ltr">{sar(left)}</span></span>}
-        {left < 0 && <span className="text-xs text-danger-600" data-testid="uninvoiced">الفواتير تزيد على قيمة الإقامة <span dir="ltr">{sar(-left)}</span> — عدّل الفاتورة</span>}
+        {left < 0 && <span className="text-xs text-danger-600" data-testid="uninvoiced">الفواتير تزيد على قيمة الإقامة <span dir="ltr">{sar(-left)}</span> — صحّح الفاتورة واختر «إعادة احتساب» ليشمل البديل ما عليها الآن (التصحيح العادي ينسخ الفاتورة كما هي)</span>}
       </div>
       {invoices.length === 0 ? <p className="text-xs text-ink-400">لا فواتير بعد. تُصدر فاتورة الإقامة تلقائيًا عند المغادرة.</p> : (
         <div className="divide-y divide-ink-50">
-          {invoices.map((i) => <InvoiceRow key={i.id} inv={i} ctx={ctx} canEdit={canEdit} canCancel={canCancel} onEdit={() => setEditing(i)} onCancel={() => setCancelling(i)} />)}
+          {invoices.map((i) => <InvoiceRow key={i.id} inv={i} links={invoiceLinks(i, invoices)} ctx={ctx} canEdit={canEdit} canCancel={canCancel} onEdit={() => setEditing(i)} onCancel={() => setCancelling(i)} />)}
         </div>
       )}
       <EditInvoiceDialog inv={editing} onClose={() => setEditing(null)} onDone={async () => { setEditing(null); await onDone(); }} />

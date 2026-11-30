@@ -12,6 +12,7 @@ import { opsApi, ratesApi, stayApi, invoiceApi, toArabicError, newIdempotencyKey
 import { InvoiceDialog, InvoiceList } from "./Invoices";
 import { CancelDialog } from "./Guests";
 import { useAuth } from "../lib/auth";
+import { canOfferInvoiceCorrection } from "../lib/individualPermissions";
 import { supabase } from "../lib/supabase";
 import { Card, Badge, ErrorBanner, Spinner, AmountBox, AmountGrid } from "./ui";
 import { checkVatNumber, checkBuyerAddress, checkPoBox, BUYER_ADDRESS_LABELS_AR } from "../lib/buyerTax";
@@ -137,7 +138,7 @@ export function ReservationOperations({ reservationId, refreshKey, onChanged }: 
           </Card>
           {canMoney && ((d.invoices ?? []).length > 0 || uninvoiced !== 0) && (
             <Card className="lg:col-span-2">
-              <InvoiceList d={d} canEdit={can("invoice.edit")} canCancel={profile?.role === "owner" || profile?.role === "manager"} onDone={done} />
+              <InvoiceList d={d} canEdit={canOfferInvoiceCorrection(profile?.role, permissions.pageAccess)} canCancel={profile?.role === "owner" || profile?.role === "manager"} onDone={done} />
             </Card>
           )}
         </div>

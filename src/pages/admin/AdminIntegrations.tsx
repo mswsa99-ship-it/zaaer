@@ -4,6 +4,7 @@ import { supabase, isDemo } from "../../lib/supabase";
 import { aiHealth, whatsappApi } from "../../lib/api";
 import { isFreeTierError, providerErrorHint } from "../../lib/providerErrors";
 import { COUNT } from "../../lib/utils";
+import { settleProbes } from "../../lib/probes";
 import { SectionTitle, Card, Badge, Spinner, ErrorBanner } from "../../components/ui";
 import { Plug, Check, Clock, AlertCircle, XCircle } from "lucide-react";
 
@@ -46,10 +47,13 @@ export default function AdminIntegrations() {
   useEffect(() => {
     setLoadError(null);
     (async () => {
-      const [settings, health] = await Promise.all([
-        supabase.from("ai_settings").select("enabled, provider, model").maybeSingle(),
+      // each probe settles on its own: a rejection or an empty answer from one must not freeze the cards on «checking»
+      const { settings, health } = await settleProbes(
+        Promise.resolve(supabase.from("ai_settings").select("enabled, provider, model").maybeSingle()).then((r) => ({ data: r.data, error: r.error ? { message: r.error.message } : null as { message: string } | null })),
         aiHealth(),
-      ]);
+        (e: unknown) => ({ data: null, error: { message: e instanceof Error ? e.message : "fetch failed" } }),
+        { configured: true, ok: false, error: "لا استجابة من فحص المزود" } as Awaited<ReturnType<typeof aiHealth>>,
+      );
       if (settings.error) setLoadError("تعذّر تحميل حالة التكاملات. تحقق من الاتصال ثم أعد المحاولة.");
       setDb({ name: "قاعدة البيانات (Supabase)", status: settings.error && /fetch|network/i.test(settings.error.message) ? "error" : "connected", description: isDemo ? "نسخة تجريبية: قاعدة بيانات محاكاة داخل المتصفح، وليست متصلة بخادم حقيقي" : "قاعدة البيانات والمصادقة وRealtime" });
       const s = settings.data as { enabled: boolean; provider: string; model: string } | null;
@@ -65,7 +69,12 @@ export default function AdminIntegrations() {
           setAi({ ...base, status: "connected", description: `متصل — ${health.model ?? s.model}${typeof health.latency_ms === "number" ? ` · ${health.latency_ms} ms` : ""}${viaFallback ? ` (احتياطي؛ ${health.primary} لا يجيب حاليًا${hint ? `: ${hint}` : ""})` : ""}${freeTier}` });
         }
       }
-    })();
+    })().catch(() => {
+      // last resort: any card still on «checking» becomes a retryable error (the retry button re-runs this probe)
+      setLoadError("تعذّر فحص التكاملات. تحقق من الاتصال ثم أعد المحاولة.");
+      setDb((d) => (d.status === "checking" ? { ...d, status: "error", description: "تعذّر الفحص" } : d));
+      setAi((a) => (a.status === "checking" ? { ...a, status: "error", description: "تعذّر الفحص" } : a));
+    });
   }, [retryTick]);
 
   const integrations = [db, ai, wa, ...STATIC];

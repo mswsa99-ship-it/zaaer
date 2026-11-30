@@ -12,11 +12,11 @@ export const ALL = "__all__";
 export function BranchPicker({ className, allowAll = false }: { className?: string; allowAll?: boolean }) {
   const { branchId, branches, setBranchId, loading, canAll, allBranches, setAllBranches } = useBranch();
   const withAll = allowAll && canAll;
-  const { session } = useAuth();
+  const { session, profile } = useAuth();
   if (loading) return null;
   if (branches.length === 0) {
     if (!session) return null;
-    return <span className={"inline-flex items-center gap-1.5 text-sm text-danger-600 " + (className ?? "")}><AlertTriangle className="h-4 w-4" /> {NO_BRANCH_MESSAGE}</span>;
+    return <span className={"inline-flex items-center gap-1.5 text-sm text-danger-600 " + (className ?? "")}><AlertTriangle className="h-4 w-4" /> {profile?.role === "owner" ? "لا يوجد فرع بعد: أضف فرعًا من إدارة الفروع" : NO_BRANCH_MESSAGE}</span>;
   }
   if (branches.length === 1) return <span className={"inline-flex items-center gap-1.5 text-sm text-ink-500 " + (className ?? "")}><Building2 className="h-4 w-4" /> {branches[0].name_ar}</span>;
   return (

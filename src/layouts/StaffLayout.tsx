@@ -18,6 +18,7 @@ import { BottomTabs, pickTabs } from "../components/BottomTabs";
 import { OpsCopilot } from "../components/OpsCopilot";
 import { KeyboxAlertBanner, KeyboxNavCount } from "../components/KeyboxAlert";
 import { useKeyboxAlerts } from "../lib/keyboxAlerts";
+import { OperatorBanner } from "../components/OperatorBanner";
 import { useOrganizationName } from "../lib/organization";
 import { useJourneyAlerts } from "../lib/journeyAlerts";
 import { useReviewSummary } from "../lib/reviewAlerts";
@@ -161,6 +162,7 @@ export default function StaffLayout() {
             <span>{journeyAlerts === 1 ? "تنبيه واحد يخصّك" : journeyAlerts === 2 ? "تنبيهان يخصّانك" : journeyAlerts <= 10 ? `${journeyAlerts} تنبيهات تخصّك` : `${journeyAlerts} تنبيهًا يخصّك`} في «رحلة الضيف». افتحها</span>
           </Link>
         )}
+        <OperatorBanner />
         <main id="main" tabIndex={-1} className="flex-1 p-4 pb-36 outline-none lg:p-8 lg:pb-24">{/* bottom room: the floating «مساعد العمليات» button never covers the last control */}
           {(() => {
             const hub = pageFor(location.pathname)?.hub;

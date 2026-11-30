@@ -85,9 +85,12 @@ declare ve uuid := 'fb900000-0000-4000-8000-0000000000e1'::uuid;
 begin
   for p in select table_name, column_name from platform_activity_inventory where included loop
     if to_regclass('public.'||p.table_name) is null then continue; end if;
-    execute format('update %I set %I = now() - interval ''72 hours'' where organization_id = $1', p.table_name, p.column_name)
+    execute format('update %I set %I = now() - interval ''72 hours'' where organization_id = $1' || case when p.table_name = 'staff_profiles' then ' and not is_system' else '' end, p.table_name, p.column_name)
       using ve;
   end loop;
+  -- 0167 setup: the hidden system staff row is guarded (never updated); a 72h-old hotel has a 72h-old system row, so recreate it with that age (insert is unguarded)
+  perform set_config('app.hotel_exit','on',true); delete from staff_profiles where is_system and organization_id = ve; perform set_config('app.hotel_exit','',true);
+  insert into staff_profiles(organization_id, full_name, email, role, is_active, is_system, created_at, updated_at) select id, 'sys', 'system-' || id::text || '@operator.invalid', 'owner', false, true, now() - interval '72 hours', now() - interval '72 hours' from organizations where id = ve;
   perform fn_platform_activity_refresh(true);
   r := fn_platform_inactive_alerts();
   select e into eb from jsonb_array_elements(r) e where (e->>'id')::uuid = ve;

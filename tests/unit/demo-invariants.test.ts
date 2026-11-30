@@ -1394,55 +1394,74 @@ describe("G10/G13/G14/G15/G22 — invoices, voucher correction and the review li
     expect(dt.invoices.map((x: any) => [x.origin, x.version, x.lines.length > 0])).toEqual([["checkout", 1, true], ["deposit_settled", 1, true]]);
   });
 
-  it("ID06 an edit with its reason changes the bill-to and keeps the version before; it waits in the owner's review list; an edit that changes nothing writes nothing", async () => {
+  // 0166: the three specs below asserted the in-place edit of an ISSUED invoice (version 2, versions kept). The user ruled that out
+  // (29 Nov 2026 19:04:13 and 19:17:16): an issued invoice is corrected by a linked credit note and a replacement. Every old
+  // assertion is kept in meaning and mapped: the changed bill-to / period / lines now live on the replacement, the "version before"
+  // is the untouched original, the review item is invoice_corrected, the audit actions are invoice.credit_note + invoice.corrected.
+  it("ID06 a correction with its reason: the original stays untouched, a linked credit note and a replacement carry the new bill-to; it waits in the owner's review list; a correction that changes nothing writes nothing; an in-place edit of an issued invoice is refused", async () => {
     const r = await book(U[0], 20, 22);
     const i = await issue(r.id, 20, 22);
+    const before = JSON.stringify(await get("invoices", i.id));
     await login("reception@demo.sa");
-    const e = await rpc<any>("fn_staff_edit_invoice", { p: { invoice_id: i.id, reason: "اسم الشركة على الفاتورة", bill_to: { name: "شركة الاختبار", note: "مرجع 77" } } });
-    const inv = await get("invoices", i.id);
-    expect(e).toMatchObject({ ok: true, unchanged: false, version: 2 });
-    expect(inv.bill_to).toEqual({ name: "شركة الاختبار", note: "مرجع 77" });
-    expect(inv.snapshot.bill_to.name).toBe("شركة الاختبار");
-    expect(inv.versions).toHaveLength(1);
-    expect(inv.versions[0]).toMatchObject({ version: 1, total_halalas: 20000, reason: "اسم الشركة على الفاتورة", bill_to: { name: "ضيف الفواتير" } });
-    expect((await rpc<any>("fn_staff_edit_invoice", { p: { invoice_id: i.id, reason: "لا شيء", bill_to: { name: "شركة الاختبار", note: "مرجع 77" } } })).unchanged).toBe(true);
-    expect(await fails(rpc("fn_staff_edit_invoice", { p: { invoice_id: i.id, reason: "بلا اسم", bill_to: { name: " " } } }))).toBe("VALIDATION: bill_to_name");
-    expect(await fails(rpc("fn_staff_edit_invoice", { p: { invoice_id: i.id } }))).toBe("VALIDATION: reason");
+    expect(await fails(rpc("fn_staff_correct_invoice", { p: { invoice_id: i.id, reason: "x", bill_to: { name: "ش" } } }))).toMatch(/^FORBIDDEN/);
+    await login("manager@demo.sa");
+    expect(await fails(rpc("fn_staff_edit_invoice", { p: { invoice_id: i.id, reason: "x", bill_to: { name: "شركة" } } }))).toBe("ISSUED_USE_CORRECTION");
+    const e = await rpc<any>("fn_staff_correct_invoice", { p: { invoice_id: i.id, reason: "اسم الشركة على الفاتورة", bill_to: { name: "شركة الاختبار", note: "مرجع 77" } } });
+    expect(e).toMatchObject({ ok: true, unchanged: false, original_id: i.id, total_halalas: 20000 });
+    expect(JSON.stringify(await get("invoices", i.id))).toBe(before);   // the original, byte for byte
+    const cn = await get("invoices", e.credit_note_id), rep = await get("invoices", e.id);
+    expect(cn).toMatchObject({ doc_kind: "credit_note", credit_note_of: i.id, total_halalas: 20000 });
+    expect(rep).toMatchObject({ doc_kind: "invoice", replaces_invoice_id: i.id, total_halalas: 20000, status: "issued" });
+    expect(rep.bill_to).toEqual({ name: "شركة الاختبار", note: "مرجع 77" });
+    expect(rep.snapshot.bill_to.name).toBe("شركة الاختبار");
+    expect(new Set([i.number, cn.number, rep.number]).size).toBe(3);
+    expect((await rpc<any>("fn_staff_correct_invoice", { p: { invoice_id: rep.id, reason: "لا شيء", bill_to: { name: "شركة الاختبار", note: "مرجع 77" } } })).unchanged).toBe(true);
+    expect(await fails(rpc("fn_staff_correct_invoice", { p: { invoice_id: rep.id, reason: "بلا اسم", bill_to: { name: " " } } }))).toBe("VALIDATION: bill_to_name");
+    expect(await fails(rpc("fn_staff_correct_invoice", { p: { invoice_id: rep.id } }))).toBe("VALIDATION: reason");
+    expect(await fails(rpc("fn_staff_correct_invoice", { p: { invoice_id: i.id, reason: "مرة ثانية", bill_to: { name: "آخر" } } }))).toBe("INVOICE_ALREADY_CORRECTED");
+    expect(await fails(rpc("fn_cancel_invoice", { p_invoice: i.id, p_reason: "إلغاء" }))).toBe("INVOICE_ALREADY_CORRECTED");
     await login("owner@demo.sa");
-    const items = (await rpc<any>("fn_review_list", { p: { kind: "invoice_edited" } })).items.filter((x: any) => x.entity_id === i.id);
+    const items = (await rpc<any>("fn_review_list", { p: { kind: "invoice_corrected" } })).items.filter((x: any) => x.entity_id === rep.id);
     expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ summary: `تعديل الفاتورة ${i.number} (الإصدار 2)`, reason: "اسم الشركة على الفاتورة", internal_ref: r.internal_ref });
-    expect(((await client.from("audit_events").select("action").eq("entity_id", i.id)).data as any[]).map((x) => x.action)).toContain("invoice.edited");
+    expect(items[0]).toMatchObject({ summary: `تصحيح الفاتورة ${i.number}: إشعار دائن ${cn.number} وفاتورة بديلة ${rep.number}`, reason: "اسم الشركة على الفاتورة", internal_ref: r.internal_ref });
+    const acts = ((await client.from("audit_events").select("action,entity_id")).data as any[]).filter((x) => x.entity_id === rep.id || x.entity_id === cn.id).map((x) => x.action);
+    expect(acts).toContain("invoice.corrected"); expect(acts).toContain("invoice.credit_note");
   });
 
-  it("ID07 a lower stay after its invoice: no credit note — only lines that lower it are INVOICE_NOT_POSITIVE, and the edit brings the invoice to the lines", async () => {
+  it("ID07 a lower stay after its invoice: only lines that lower it are INVOICE_NOT_POSITIVE for a NEW invoice; a name-only correction copies the original (the late adjustment is NOT swept in); an explicit recompute brings the replacement to the lines", async () => {
     const r = await book(U[1], 70, 72);
     const i = await issue(r.id, 70, 72);
     await adjust(r.id, "adjustment", -2000, "تعويض عن عطل");
     expect(await uninvoiced(r.id)).toBe(-2000);
     expect(await fails(issue(r.id))).toBe("INVOICE_NOT_POSITIVE");
-    const e = await rpc<any>("fn_staff_edit_invoice", { p: { invoice_id: i.id, reason: "تضمين التسوية" } });
+    await login("manager@demo.sa");
+    const n = await rpc<any>("fn_staff_correct_invoice", { p: { invoice_id: i.id, reason: "اسم فقط", bill_to: { name: "اسم جديد" } } });
+    expect(n).toMatchObject({ ok: true, total_halalas: 20000 });   // copy by default: the 20.00 adjustment is not swept in
+    expect(share(await get("invoices", n.id), "adjustment")).toBe(0);
+    expect(await uninvoiced(r.id)).toBe(-2000);
+    const e = await rpc<any>("fn_staff_correct_invoice", { p: { invoice_id: n.id, reason: "تضمين التسوية", recompute: true } });
     expect(e).toMatchObject({ ok: true, total_halalas: 18000 });
-    expect(share(await get("invoices", i.id), "adjustment")).toBe(-2000);
+    expect(share(await get("invoices", e.id), "adjustment")).toBe(-2000);
     expect(await uninvoiced(r.id)).toBe(0);
   });
 
-  it("ID08 cancelling an invoice is the owner's or a manager's: its shares are free again and it waits in the review list; a period is moved only onto nights no other invoice carries", async () => {
+  it("ID08 cancelling an invoice is the owner's or a manager's: its shares are free again and it waits in the review list; a period is moved (by an explicit recompute correction) only onto nights no other invoice carries", async () => {
     const r = await book(U[2], 20, 24);
     await adjust(r.id, "discount", 4000, "عميل دائم");
     const a = await issue(r.id, 20, 22), b = await issue(r.id, 22, 24);
     await login("reception@demo.sa");
     expect(await fails(rpc("fn_cancel_invoice", { p_invoice: a.id, p_reason: "خطأ" }))).toMatch(/^FORBIDDEN/);
-    expect(await fails(rpc("fn_staff_edit_invoice", { p: { invoice_id: b.id, reason: "فترة", from: day(21) } }))).toMatch(/^INVOICE_PERIOD_OVERLAP/);
-    const e = await rpc<any>("fn_staff_edit_invoice", { p: { invoice_id: b.id, reason: "ليلة واحدة", to: day(23) } });
-    expect(e).toMatchObject({ total_halalas: 9000, version: 2 });
+    await login("manager@demo.sa");
+    expect(await fails(rpc("fn_staff_correct_invoice", { p: { invoice_id: b.id, reason: "فترة", recompute: true, from: day(21) } }))).toMatch(/^INVOICE_PERIOD_OVERLAP/);
+    const e = await rpc<any>("fn_staff_correct_invoice", { p: { invoice_id: b.id, reason: "ليلة واحدة", recompute: true, to: day(23) } });
+    expect(e).toMatchObject({ total_halalas: 9000 });
     expect(await uninvoiced(r.id)).toBe(9000);
     await login("housekeeping@demo.sa");
-    expect(await fails(rpc("fn_staff_edit_invoice", { p: { invoice_id: a.id, reason: "x" } }))).toMatch(/^FORBIDDEN/);
+    expect(await fails(rpc("fn_staff_correct_invoice", { p: { invoice_id: a.id, reason: "x", bill_to: { name: "ش" } } }))).toMatch(/^FORBIDDEN/);
     await login("manager@demo.sa");
     await rpc("fn_cancel_invoice", { p_invoice: a.id, p_reason: "أُصدرت بالخطأ" });
     expect(await uninvoiced(r.id)).toBe(9000 + 18000);
-    expect(await fails(rpc("fn_staff_edit_invoice", { p: { invoice_id: a.id, reason: "x" } }))).toBe("INVOICE_STATUS_INVALID");
+    expect(await fails(rpc("fn_staff_correct_invoice", { p: { invoice_id: a.id, reason: "x", bill_to: { name: "ش" } } }))).toBe("INVOICE_STATUS_INVALID");
     expect((await issue(r.id, 20, 22)).total_halalas).toBe(18000);
     await login("owner@demo.sa");
     expect((await rpc<any>("fn_review_list", { p: { kind: "invoice_cancelled" } })).items.map((x: any) => x.entity_id)).toEqual([a.id]);

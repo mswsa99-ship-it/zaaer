@@ -133,6 +133,10 @@ echo "== running hotel exit tests (2.12: the owner's full export, suspension, co
 run_tests tests/hotel-exit/hotel_exit_tests.sql
 run_tests tests/hotel-exit/hotel_exit_former_owner_tests.sql
 run_tests tests/hotel-exit/hotel_exit_creator_restore_tests.sql
+echo "== running hotel exit 0170 tests (restore marker without replica mode, unattributed-row refusal, forged archive row)"
+run_tests tests/hotel-exit/hotel_exit_0170_tests.sql
+echo "== running 0172 restore-queue pointer registration tests (FS03)"
+run_tests tests/sql/hotel_exit_restore_jobs_pointer_0172_tests.sql
 echo "== running 0115-0120 and 0122 isolation gap suites (before the trial-data erase, they need the seed rows)"
 run_tests tests/sql/individual_read_gates_0115_0120_tests.sql
 run_tests tests/sql/review_platform_scope_0119_0120_tests.sql
@@ -159,6 +163,10 @@ run_tests tests/release-proof/finance_role_scenarios_tests.sql
 
 run_tests tests/sql/individual_permission_drafts_tests.sql
 run_tests tests/sql/history_details_tests.sql
+echo "== running issued-invoice correction tests (0166: credit note + replacement, copy by default, immutability, roles)"
+run_tests tests/sql/invoice_correction_0166_tests.sql
+run_tests tests/sql/operator_hotel_access_0167_tests.sql
+run_tests tests/sql/dormant_account_report_0169_tests.sql
 echo "== running platform inactivity alert tests (0165)"
 run_tests tests/sql/platform_inactivity_alerts_tests.sql
 run_tests tests/sql/unqualified_delete_guard_tests.sql
@@ -221,3 +229,5 @@ echo "== running rate-key coverage gate with negative controls (0164: triggers, 
 run_tests tests/sql/rate_key_coverage_0164_tests.sql
 echo "== running branch-key race harness (0164: writer matrix, isolation, denials, bounded refusals; real sessions)"
 bash tests/sql/branch_key_race.sh "$DB"
+echo "== running invoice correction race harness (0166: one winner per invoice, distinct numbers; real sessions)"
+RACE_DISPOSABLE_DB="$DB" bash tests/sql/invoice_correction_race.sh "$DB"

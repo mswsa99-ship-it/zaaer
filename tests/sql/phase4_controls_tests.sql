@@ -120,9 +120,11 @@ select t_record('4.9 مالك فندق آخر لا يلغي فاتورتنا و�
   and t_fails(format('select fn_issue_credit_note(%L, %L)', t_id('inv'), 'تدخل خارجي'), 'FORBIDDEN%') = 'ok');
 reset role;
 -- a credit note never points to itself, and an invoice row never carries credit_note_of without the kind
+-- 0166: the immutability trigger now stops every UPDATE of an invoice row before its CHECK constraints run, so the same shape rules are
+-- exercised by INSERT (the rows that would break them), with the same expected constraint name
 select t_record('4.9 قيود الشكل: الإشعار لا يعود لنفسه والفاتورة بلا مرجع إشعار',
-  t_fails(format('update invoices set credit_note_of = id where id = %L', t_id('inv')), '%invoices_credit_note_shape%') = 'ok'
-  and t_fails(format('update invoices set credit_note_of = %L where id = %L', t_id('inv'), t_id('inv_plain')), '%invoices_credit_note_shape%') = 'ok');
+  t_fails(format('insert into invoices(id, organization_id, branch_id, reservation_id, number, scope, origin, bill_to, snapshot, subtotal_halalas, tax_halalas, total_halalas, doc_kind, credit_note_of) select %L::uuid, organization_id, branch_id, reservation_id, ''SHAPE-1'', scope, ''credit_note'', bill_to, snapshot, subtotal_halalas, tax_halalas, total_halalas, ''credit_note'', %L::uuid from invoices where id = %L', 'f1660000-0000-4000-8000-000000000001', 'f1660000-0000-4000-8000-000000000001', t_id('inv')), '%invoices_credit_note_shape%') = 'ok'
+  and t_fails(format('insert into invoices(organization_id, branch_id, reservation_id, number, scope, origin, bill_to, snapshot, subtotal_halalas, tax_halalas, total_halalas, doc_kind, credit_note_of) select organization_id, branch_id, reservation_id, ''SHAPE-2'', scope, origin, bill_to, snapshot, subtotal_halalas, tax_halalas, total_halalas, ''invoice'', %L::uuid from invoices where id = %L', t_id('inv'), t_id('inv_plain')), '%invoices_credit_note_shape%') = 'ok');
 
 -- ---------------------------------------------------------------- 4.12: per-hotel control thresholds
 set role authenticated;

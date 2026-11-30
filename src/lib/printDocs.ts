@@ -16,7 +16,7 @@ export interface PrintContext { property: string; branch: string; reservationRef
 export interface PrintVoucher { number: string; kind?: string; kindLabel: string; amount_halalas: number; methodLabel: string; reference: string | null; note: string | null; occurred_at: string; status: string; created_by_name?: string | null; original_number?: string | null; cancel_reason?: string | null }
 
 export interface PrintInvoiceLine { description: string; quantity: number; unit_price_halalas: number; amount_halalas: number }
-export interface PrintInvoice { number: string; kindLabel: string; status: string; version: number; issued_at: string; issued_by: string | null; period_from: string; period_to: string; bill_to: { name?: string; note?: string }; lines: PrintInvoiceLine[]; subtotal_halalas: number; tax_halalas: number; total_halalas: number }
+export interface PrintInvoice { /** 0166: the stored relation to the credit note / original / replacement, as text */ relation?: string; /** 0166: the stored document kind; decides the credit-note labels */ docKind?: "invoice" | "credit_note"; number: string; kindLabel: string; status: string; version: number; issued_at: string; issued_by: string | null; period_from: string; period_to: string; bill_to: { name?: string; note?: string }; lines: PrintInvoiceLine[]; subtotal_halalas: number; tax_halalas: number; total_halalas: number }
 
 function page(title: string, format: PrintFormat, body: string): string {
   const a4 = format === "a4";
@@ -104,9 +104,10 @@ export function buildInvoicePrint(inv: PrintInvoice, ctx: PrintContext, format: 
     : `<tr><td>${esc(lineLabel(l.description))}</td><td class="n">${esc(sar(l.amount_halalas))}</td></tr>`).join("");
   const head = a4 ? "<tr><th>البيان</th><th>الكمية</th><th>السعر</th><th>المبلغ</th></tr>" : "<tr><th>البيان</th><th>المبلغ</th></tr>";
   const meta = [
-    `<div><span>رقم الفاتورة</span><span class="ltr">${esc(inv.number)}${inv.version > 1 ? ` (v${inv.version})` : ""}</span></div>`,
+    `<div><span>${inv.docKind === "credit_note" ? "رقم الإشعار الدائن" : "رقم الفاتورة"}</span><span class="ltr">${esc(inv.number)}${inv.version > 1 ? ` (v${inv.version})` : ""}</span></div>`,
     `<div><span>التاريخ</span><span>${esc(formatDateTime(inv.issued_at))}</span></div>`,
     `<div><span>الفترة</span><span class="ltr">${esc(inv.period_from)} → ${esc(inv.period_to)}</span></div>`,
+    inv.relation ? `<div><span>المرجع</span><span>${esc(inv.relation)}</span></div>` : "",
     inv.bill_to?.name ? `<div><span>تصدر باسم</span><span>${esc(inv.bill_to.name)}</span></div>` : "",
     stayMeta(ctx),
   ].join("");
@@ -114,6 +115,7 @@ export function buildInvoicePrint(inv: PrintInvoice, ctx: PrintContext, format: 
 ${inv.status === "cancelled" ? `<div class="void">فاتورة ملغاة</div>` : ""}
 <h1>${esc(inv.kindLabel)}</h1>
 <div class="meta">${meta}</div>
+${inv.docKind === "credit_note" ? `<p>هذا الإشعار الدائن يُلغي أثر الفاتورة المرجعية، والمبالغ أدناه هي مبالغ تلك الفاتورة.</p>` : ""}
 <table><thead>${head}</thead><tbody>${rows}</tbody></table>
 <div class="totals">
   <div><span>المجموع قبل الضريبة</span><span>${esc(sar(inv.subtotal_halalas))}</span></div>

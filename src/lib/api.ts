@@ -102,10 +102,12 @@ const ERROR_AR: Record<string, string> = {
   NOTHING_TO_INVOICE: "لا يوجد ما لم يُفوتر في هذه الفترة.",
   // invoices and voucher correction (0036)
   INVOICE_PERIOD_OVERLAP: "فاتورة أخرى لهذا الحجز تغطي جزءًا من هذه الفترة؛ اختر ليالي لم تُفوتر.",
-  INVOICE_NOT_POSITIVE: "ما بقي يخفّض قيمة الإقامة فقط؛ لا تُصدر به فاتورة — عدّل الفاتورة الصادرة لتشمله.",
+  INVOICE_NOT_POSITIVE: "ما بقي يخفّض قيمة الإقامة فقط؛ لا تُصدر به فاتورة — صحّح الفاتورة الصادرة واختر «إعادة احتساب» لتشمله؛ التصحيح العادي لا يغيّر مبلغها.",
   VOUCHER_IN_PAYOUT: "السند داخل مطابقة منصة مؤكدة؛ تُلغى المطابقة أولًا ثم يُصحَّح السند أو يُلغى.",
-  INVOICE_UNCHANGED: "لم يتغير شيء في الفاتورة؛ عدّل الاسم أو الملاحظة أو الفترة، أو أغلق النافذة.",
+  INVOICE_UNCHANGED: "لم يتغير شيء في الفاتورة؛ غيّر الاسم أو الملاحظة أو أعد الاحتساب، أو أغلق النافذة.",
   INVOICE_STATUS_INVALID: "حالة الفاتورة لا تسمح بهذا الإجراء.",
+  ISSUED_USE_CORRECTION: "الفاتورة الصادرة لا تُعدَّل؛ صحّحها بإشعار دائن وفاتورة بديلة.",
+  INVOICE_ALREADY_CORRECTED: "صُحّحت هذه الفاتورة بإشعار دائن من قبل ولا يُعاد تصحيحها أو إلغاؤها.",
   SERVICE_NOT_AVAILABLE: "الخدمة غير متاحة أو مؤرشفة.",
   TASK_NOT_FOUND: "المهمة غير موجودة.",
   TASK_STATUS_INVALID: "حالة المهمة لا تسمح بهذا الإجراء.",
@@ -1176,7 +1178,7 @@ export interface ReservationDetail {
 export interface InvoiceLine { charge_id: string; kind: string; description: string; quantity: number; unit_price_halalas: number; total_halalas: number; amount_halalas: number; service_from: string; service_to: string; invoiced_halalas?: number }
 export interface InvoiceVersion { version: number; period_from: string; period_to: string; bill_to: { name?: string; note?: string }; subtotal_halalas: number; tax_halalas: number; total_halalas: number; lines: InvoiceLine[]; since: string; by: string | null; replaced_at: string; replaced_by: string | null; reason: string }
 export interface Invoice {
-  id: string; number: string; status: "issued" | "cancelled"; scope: "period" | "remaining"; origin: "manual" | "checkout" | "deposit_settled"; version: number;
+  id: string; number: string; status: "issued" | "cancelled"; /** 0166 */ doc_kind?: "invoice" | "credit_note"; credit_note_of?: string | null; replaces_invoice_id?: string | null; credited?: boolean; scope: "period" | "remaining"; origin: "manual" | "checkout" | "deposit_settled"; version: number;
   subtotal_halalas: number; tax_halalas: number; total_halalas: number; issued_at: string; issued_by: string | null; updated_at: string | null; updated_by: string | null;
   cancelled_at: string | null; cancel_reason: string | null; period_from: string; period_to: string; bill_to: { name?: string; note?: string }; lines: InvoiceLine[]; versions: InvoiceVersion[];
 }
@@ -1197,8 +1199,9 @@ export const invoiceApi = {
   preview: (p: { reservation_id?: string; invoice_id?: string; from?: string | null; to?: string | null }) => rpc<InvoicePreview>("fn_invoice_preview", { p }),
   issue: (p: { reservation_id: string; from?: string | null; to?: string | null; bill_to?: { name?: string; note?: string } }) =>
     rpc<{ ok: boolean; id: string; number: string; total_halalas: number; period_from: string; period_to: string; scope: string; line_count: number }>("fn_staff_issue_invoice", { p }),
-  edit: (p: { invoice_id: string; reason: string; bill_to?: { name?: string; note?: string }; from?: string; to?: string }) =>
-    rpc<{ ok: boolean; unchanged: boolean; id: string; number: string; version: number; total_halalas?: number }>("fn_staff_edit_invoice", { p }),
+  /** 0166: an issued invoice is never edited. The correction issues a linked credit note and a replacement with a new number. The replacement copies the original unless recompute is true or a period is sent. */
+  correct: (p: { invoice_id: string; reason: string; bill_to?: { name?: string; note?: string }; recompute?: boolean; from?: string; to?: string }) =>
+    rpc<{ ok: boolean; unchanged: boolean; id: string; number: string; total_halalas?: number; original_id?: string; original_number?: string; credit_note_id?: string; credit_note_number?: string }>("fn_staff_correct_invoice", { p }),
   cancel: (id: string, reason: string) => rpc<{ ok: boolean }>("fn_cancel_invoice", { p_invoice: id, p_reason: reason }),
   /** «تصحيح سند» (decision 11): the original cancelled and its replacement issued in one step, with a reason */
   correctVoucher: (p: { voucher_id: string; reason: string; idempotency_key: string; amount_halalas?: number; method?: string; reference?: string | null; account_id?: string | null; note?: string | null }) =>

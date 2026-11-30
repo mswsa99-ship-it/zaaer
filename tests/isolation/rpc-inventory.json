@@ -1,10 +1,10 @@
 {
   "generated_from": "source1446+tranche3+rpc-fixtures",
   "engine": "PGlite (Postgres WASM), not standalone PG16",
-  "total": 340,
+  "total": 341,
   "counts": {
     "control-valid": 103,
-    "unexecuted-no-adapter": 191,
+    "unexecuted-no-adapter": 192,
     "control-valid-weak-oracle": 33,
     "control-invalid-needs-fixture": 4,
     "skipped-no-coverage-credit": 9
@@ -2539,6 +2539,12 @@
       "status": "skipped-no-coverage-credit",
       "coverage": "unexecuted",
       "reason": "may trigger outbound messages/queues; external-effect risk"
+    },
+    {
+      "signature": "fn_staff_correct_invoice(p jsonb)",
+      "family": "other",
+      "status": "unexecuted-no-adapter",
+      "coverage": "unexecuted"
     },
     {
       "signature": "fn_staff_edit_invoice(p jsonb)",

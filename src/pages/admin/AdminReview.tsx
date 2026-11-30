@@ -18,7 +18,7 @@ import { DisabledReason } from "../../components/DisabledReason";
 const sar = (h: unknown) => (typeof h === "number" ? formatCurrency(h / 100) : "—");
 
 const KIND_AR: Record<string, string> = {
-  voucher_corrected: "تصحيح سند", voucher_cancelled: "إلغاء سند", invoice_edited: "تعديل فاتورة", invoice_cancelled: "إلغاء فاتورة",
+  voucher_corrected: "تصحيح سند", voucher_cancelled: "إلغاء سند", invoice_edited: "تعديل فاتورة", invoice_corrected: "تصحيح فاتورة", invoice_cancelled: "إلغاء فاتورة",
   check_in_undone: "تراجع عن تسجيل الوصول", stay_reopened: "إعادة فتح إقامة", cancel_undone: "تراجع عن إلغاء",
   "monitor:allocation_conflict": "تعارض تخصيص", "monitor:ledger_mismatch": "الملخص المالي يختلف عن الدفتر", "monitor:deposit_invalid": "رصيد تأمين غير صالح",
   "monitor:provider_stuck": "مزود خارجي متوقف", "monitor:verification_failures": "محاولات تحقق فاشلة", "monitor:duplicate_departure": "مهام مغادرة مكررة",
@@ -50,7 +50,7 @@ function Details({ item }: { item: ReviewItem }) {
     if (sameTotal && samePeriod) return <p className="text-xs text-ink-500">لم يتغير الإجمالي (<span dir="ltr">{sar(d.after_total_halalas)}</span>) ولا الفترة؛ تغيّرت بيانات العميل على الفاتورة أو توزيع البنود — التفاصيل في سجل الإجراءات.</p>;
     return <p className="text-xs text-ink-500">{sameTotal ? <>الإجمالي بلا تغيير <span dir="ltr">{sar(d.after_total_halalas)}</span></> : <>الإجمالي <span dir="ltr">{sar(d.before_total_halalas)}</span> ← <span dir="ltr">{sar(d.after_total_halalas)}</span></>}{!samePeriod && Array.isArray(d.after_period) ? <> · الفترة <span dir="ltr">{d.before_period?.join(" → ")}</span> ← <span dir="ltr">{d.after_period.join(" → ")}</span></> : null}</p>;
   }
-  if (item.kind === "invoice_cancelled") return <p className="text-xs text-ink-500">إجمالي الفاتورة <span dir="ltr">{sar(d.total_halalas)}</span></p>;
+  if (item.kind === "invoice_cancelled" || item.kind === "invoice_corrected") return <p className="text-xs text-ink-500">{item.kind === "invoice_corrected" ? <>الإجمالي <span dir="ltr">{sar(d.before_total_halalas)}</span> ← <span dir="ltr">{sar(d.after_total_halalas)}</span> · إشعار دائن {String(d.credit_note_number ?? "")} · فاتورة بديلة {String(d.replacement_number ?? "")}</> : <>إجمالي الفاتورة <span dir="ltr">{sar(d.total_halalas)}</span></>}</p>;
   if (item.kind === "monitor:ledger_mismatch" && d.stored && d.ledger) {
     return <p className="text-xs text-ink-500">المسجّل: الإجمالي <span dir="ltr">{sar(d.stored.total)}</span>، المحصل <span dir="ltr">{sar(d.stored.paid)}</span> · الدفتر: الإجمالي <span dir="ltr">{sar(d.ledger.total)}</span>، المحصل <span dir="ltr">{sar(d.ledger.paid)}</span></p>;
   }

@@ -62,6 +62,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "invoice.issued": "إصدار فاتورة",
   "invoice.edited": "تعديل فاتورة",
   "invoice.cancelled": "إلغاء فاتورة",
+  "invoice.credit_note": "إصدار إشعار دائن لفاتورة",
+  "invoice.corrected": "تصحيح فاتورة بإشعار دائن وفاتورة بديلة",
   "pos.settled": "تسوية الشبكة",
   "platform.payout_confirmed": "تأكيد إيداع منصة",
   "platform.payout_cancelled": "إلغاء إيداع منصة",

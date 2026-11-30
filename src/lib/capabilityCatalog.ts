@@ -29,7 +29,7 @@ export const CAPABILITY_CATALOG: ReadonlyArray<CapabilityCatalogRow> = [
   { code: "money.receipts", label: "سندات القبض والتأمين", area: "المال", core: false, coverage: "full", actions: ["voucher.receipt_created", "voucher.deposit_created", "confirm_payment"] },
   { code: "money.refunds", label: "الاستردادات وتسوية التأمين", area: "المال", core: false, coverage: "full", actions: ["voucher.refund_created", "voucher.deposit_refund_created", "voucher.deposit_apply_created"] },
   { code: "money.corrections", label: "إلغاء السندات وتصحيحها", area: "المال", core: false, coverage: "full", actions: ["voucher.cancelled", "voucher.corrected"] },
-  { code: "money.invoices", label: "الفواتير", area: "المال", core: false, coverage: "full", actions: ["invoice.issued", "invoice.edited", "invoice.cancelled"] },
+  { code: "money.invoices", label: "الفواتير", area: "المال", core: false, coverage: "full", actions: ["invoice.issued", "invoice.edited", "invoice.cancelled", "invoice.credit_note", "invoice.corrected"] },
   { code: "money.pos_settlement", label: "تسوية الشبكة", area: "المال", core: false, coverage: "full", actions: ["pos.settled"] },
   { code: "money.platform_payouts", label: "إيداعات المنصات", area: "المال", core: false, coverage: "full", actions: ["platform.payout_confirmed", "platform.payout_cancelled"] },
   { code: "money.review", label: "قائمة المراجعة", area: "المال", core: false, coverage: "full", actions: ["review.marked"] },

@@ -1,3 +1,4 @@
+import { operatorHotel, operatorNeedsPlatform } from "./lib/operatorEntry";
 import { lazy, Suspense, useEffect } from "react";
 import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { isDemo } from "./lib/supabase";
@@ -106,9 +107,11 @@ function LegacyLogin() {
 }
 
 function ProtectedStaff({ children, platform = false }: { children: React.ReactNode; platform?: boolean }) {
-  const { session, loading, identityError } = useAuth();
+  const { session, loading, identityError, isPlatformOperator, profile } = useAuth();
   const location = useLocation();
   if (loading) return null;
+  // A platform operator who is not hotel staff and has no entry (after leave, a failed switch, Back or a typed URL) has no hotel here: back to the platform page.
+  if (operatorNeedsPlatform({ platform, signedIn: !!session, identityError: !!identityError, isPlatformOperator, hasProfile: !!profile, entry: operatorHotel() })) return <Navigate to="/platform" replace />;
   if (!session || identityError) return <Navigate to={`${platform ? "/platform/login" : "/login"}?returnTo=${encodeURIComponent(location.pathname)}`} replace />;
   return <>{children}</>;
 }

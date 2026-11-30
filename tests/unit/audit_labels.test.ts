@@ -23,6 +23,7 @@ const m48 = read("supabase/migrations/20261030020000_0048_switch_reprice.sql");
 const m74 = read("supabase/migrations/20261123100000_0074_accounts.sql");
 const m75 = read("supabase/migrations/20261123110000_0075_unit_license.sql");
 const m158 = read("supabase/migrations/20261128800000_0158_rate_restrictions.sql");
+const m166 = read("supabase/migrations/20261129150000_0166_issued_invoice_correction.sql");
 
 /** The body of one function, from its `create or replace` to its closing `$$;`. */
 function fnBody(sql: string, fn: string): string {
@@ -62,7 +63,7 @@ function catalog(sql: string): Array<{ code: string; coverage: string; core: boo
   return rows;
 }
 /** The dictionary in force: 0048's core function, 0044's removal family, 0074's account events and 0075's unit licence. */
-const current = () => ({ ...caseArms(m48, "fn_audit_action_label"), ...caseArms(m44, "fn_audit_removal_label"), ...caseArms(m74, "fn_audit_account_label"), ...caseArms(m75, "fn_audit_unit_label"), ...caseArms(m158, "fn_audit_restriction_label") });
+const current = () => ({ ...caseArms(m48, "fn_audit_action_label"), ...caseArms(m44, "fn_audit_removal_label"), ...caseArms(m74, "fn_audit_account_label"), ...caseArms(m75, "fn_audit_unit_label"), ...caseArms(m158, "fn_audit_restriction_label"), ...caseArms(m166, "fn_audit_invoice_correction_label") });
 
 const removalFamily = (k: string) => /\.deleted$/.test(k);
 /** the account events (0074) */
@@ -72,7 +73,9 @@ const LICENSE_75 = ["room.license_set"];
 /** codes the dictionary gained after 0044 (0048: the platform correction; 0074: the account events; 0075: the unit licence) */
 /** stay restrictions (0158) */
 const RESTRICTION_158 = ["rates.restrictions_updated", "reservation.restriction_override", "reservation.restriction_recorded"];
-const AFTER_44 = ["reservation.platform_updated", ...ACCOUNT_74, ...LICENSE_75, ...RESTRICTION_158];
+/** issued invoice correction (0166) */
+const CORRECTION_166 = ["invoice.credit_note", "invoice.corrected"];
+const AFTER_44 = ["reservation.platform_updated", ...ACCOUNT_74, ...LICENSE_75, ...RESTRICTION_158, ...CORRECTION_166];
 /** codes the dictionary gained after 0041 (0042–0044, and 0048's) */
 const LATER_ACTIONS = ["permissions.updated", "permissions.reset", "organization.updated", ...AFTER_44];
 const LATER_ENTITIES = ["role_permissions"];
@@ -139,7 +142,9 @@ describe("audit labels — one dictionary in three places", () => {
   });
 
   it("AB07 the TypeScript catalogue the demo reads is the SQL catalogue in force (0044), row for row", () => {
-    const sql = catalog(m44).map((r) => ({ code: r.code, core: r.core, coverage: r.coverage, actions: r.actions }));
+    // 0166 adds the two correction actions to the invoices row by editing the definition in force (0044's), once
+    const add166 = m166.includes("'invoice.cancelled', 'invoice.credit_note', 'invoice.corrected']") ? ["invoice.corrected", "invoice.credit_note"] : [];
+    const sql = catalog(m44).map((r) => ({ code: r.code, core: r.core, coverage: r.coverage, actions: r.code === "money.invoices" ? [...r.actions, ...add166].sort() : r.actions }));
     const ts = CAPABILITY_CATALOG.map((r) => ({ code: r.code, core: r.core, coverage: r.coverage, actions: [...r.actions].sort() }));
     expect(ts).toEqual(sql);
     const labels = [...fnBody(m44, "fn_capability_catalog").matchAll(/\('([a-z_.]+)', '([^']+)', '([^']+)', (?:true|false), '(?:full|partial|none)', array\[/g)].map((m) => [m[1], m[2], m[3]]);

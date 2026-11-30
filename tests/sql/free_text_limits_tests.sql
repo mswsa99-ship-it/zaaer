@@ -29,7 +29,7 @@ do $$ declare r text; begin
   perform t_record('a note of 10,093 characters is refused', r = 'refused', r);
   r := t_refused('update reservations set cancel_reason = repeat(''x'', 10093) where id = (select id from reservations limit 1)', 'ft_reservations_cancel_reason_len');
   perform t_record('a reason of 10,093 characters is refused', r = 'refused', r);
-  r := t_refused('update staff_profiles set full_name = repeat(''س'', 10093) where id = (select id from staff_profiles limit 1)', 'ft_staff_profiles_full_name_len');
+  r := t_refused('update staff_profiles set full_name = repeat(''س'', 10093) where id = (select id from staff_profiles where not is_system limit 1)', 'ft_staff_profiles_full_name_len');
   perform t_record('a staff name of 10,093 characters is refused', r = 'refused', r);
   r := t_refused('update reservation_guests set full_name = repeat(''س'', 101) where id = (select id from reservation_guests limit 1)', 'ft_reservation_guests_full_name_len');
   perform t_record('a guest name over 100 characters is refused', r = 'refused', r);

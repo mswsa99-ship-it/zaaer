@@ -1,8 +1,11 @@
+import { leaveOperatorHotel, onOperatorContextChange, operatorHotel } from "./operatorEntry";
+import { recheckEnteredOperator } from "./operatorRecheck";
 import { parseIndividualPermissions } from "./individualPermissions";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./supabase";
 import { readLoginIdentity, PROFILE_LOAD_ERROR } from "./loginIdentity";
+import { clearOwnerDraft } from "./ownerRegistration";
 import { defaultPermissions, type Permissions } from "./permissionCatalog";
 export { defaultPermissions, type Permissions };
 
@@ -74,6 +77,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const profileUserRef = useRef<string | null>(null);
   const profileReqRef = useRef(0);
 
+  // The hotel context (operator enter, switch, leave) decides which profile the database returns: reload it on every change, gated by `loading`, so no guard reads the previous hotel's profile.
+  const sessionRef = useRef<Session | null>(null);
+  sessionRef.current = session;
+  const loadProfileRef = useRef<(id: string) => Promise<void>>(async () => {});
+  useEffect(() => onOperatorContextChange(() => { const s = sessionRef.current; if (s) { setLoading(true); void loadProfileRef.current(s.user.id); } }), []);
   useEffect(() => {
     let mounted = true;
     supabase.auth.getSession().then(({ data }) => {
@@ -87,6 +95,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
 
     const { data: sub } = supabase.auth.onAuthStateChange((_event, sess) => {
+      if (_event === "SIGNED_OUT") { sessionRef.current = null; leaveOperatorHotel(); }
       setSession(sess);
       if (sess) {
         // A different (or first) user: hold the guards until the profile is known, so a protected page is never
@@ -130,6 +139,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (token === profileReqRef.current) setLoading(false);
     }
   }
+  loadProfileRef.current = loadProfile;
 
   /** the matrix as the server applies it to this person; the approved defaults if the server cannot say */
   async function loadPermissions(): Promise<Permissions> {
@@ -152,6 +162,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!uid || !hadProfileRef.current || checking) return;
       checking = true;
       try {
+        if (operatorHotel() && profileUserRef.current === uid) {
+          // An operator inside a hotel has no staff row of their own: check the entry itself (operatorRecheck.ts; context-checked after every await).
+          await recheckEnteredOperator({
+            rpc: (fn) => supabase.rpc(fn), loadPermissions,
+            getOrg: operatorHotel, getToken: () => profileReqRef.current, isSignedIn: () => !!sessionRef.current, hasRole: () => !!profileRoleRef.current,
+            onRevoked: async () => {
+              try { sessionStorage.setItem(SIGNOUT_REASON_KEY, "revoked"); } catch { /* the notice is a convenience */ }
+              sessionRef.current = null; leaveOperatorHotel();
+              await supabase.auth.signOut(); setProfile(null);
+            },
+            onHotelGone: () => leaveOperatorHotel(),
+            onPermissions: (next) => setPermissions((cur) => (samePermissions(cur, next) ? cur : next)),
+          });
+          // r === "error": a transient rpc failure leaves identity and permissions alone and the next cycle retries (as the staff path does)
+          return;
+        }
         const { data, error } = await supabase.from("staff_profiles").select("id").eq("auth_user_id", uid).maybeSingle();
         if (!error && !data && profileUserRef.current === uid) {
           try { sessionStorage.setItem(SIGNOUT_REASON_KEY, "revoked"); } catch { /* the notice is a convenience */ }
@@ -197,6 +223,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function signOutEverywhere() {
     await logAuthEvent("security.signed_out_everywhere");
+    sessionRef.current = null;   // signing out: the context-change listener must not reload a profile for the old session
+    leaveOperatorHotel();
+    try { clearOwnerDraft([localStorage, sessionStorage]); } catch { /* storage unavailable */ }   // the owner-registration draft does not outlive the sign-in on a shared device
     await supabase.auth.signOut({ scope: "global" });
     setProfile(null);
     setPermissions(defaultPermissions(null));
@@ -221,6 +250,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function signOut() {
     await logAuthEvent("security.signed_out");
+    sessionRef.current = null;   // signing out: the context-change listener must not reload a profile for the old session
+    leaveOperatorHotel();
+    try { clearOwnerDraft([localStorage, sessionStorage]); } catch { /* storage unavailable */ }   // the owner-registration draft does not outlive the sign-in on a shared device
     await supabase.auth.signOut();
     setProfile(null);
     setPermissions(defaultPermissions(null));

@@ -233,18 +233,21 @@ exception when others then perform t_record('IV07 a damage after the departure i
 
 -- ---------------------------------------------------------------- IV08–IV10: the edit with a reason, versions, cancelling (decision 26)
 select t_login('a0000000-0000-0000-0000-000000000001', 'owner@test.local');
-do $$ declare res uuid := t_id('resA'); i uuid; e jsonb; inv invoices%rowtype; begin
+do $$ declare res uuid := t_id('resA'); i uuid; e jsonb; e2 jsonb; inv invoices%rowtype; n_before int; begin
   select id into i from invoices where reservation_id = res and status = 'issued' order by period_from limit 1;
-  e := fn_staff_edit_invoice(jsonb_build_object('invoice_id', i, 'reason', 'اسم الشركة على الفاتورة', 'bill_to', jsonb_build_object('name', 'شركة الاختبار', 'note', 'مرجع 77')));
+  select count(*) into n_before from invoices where reservation_id = res;
+  e := fn_staff_correct_invoice(jsonb_build_object('invoice_id', i, 'reason', 'اسم الشركة على الفاتورة', 'bill_to', jsonb_build_object('name', 'شركة الاختبار', 'note', 'مرجع 77')));
   inv := t_inv(i);
   perform t_record('IV08 an edit with its reason changes the bill-to, keeps the version before, and waits in the owner''s review list',
-    (e->>'ok')::boolean and inv.version = 2 and inv.bill_to->>'name' = 'شركة الاختبار' and jsonb_array_length(inv.versions) = 1
-    and (inv.versions->0->>'version')::int = 1 and (inv.versions->0->>'total_halalas')::bigint = inv.total_halalas and inv.versions->0->>'reason' = 'اسم الشركة على الفاتورة'
-    and inv.snapshot->'bill_to'->>'name' = 'شركة الاختبار'
-    and t_count(format('select count(*) from review_items where entity_id = %L and kind = %L', i, 'invoice_edited')) = 1
-    and t_count(format('select count(*) from audit_events where entity_id = %L and action = %L', i, 'invoice.edited')) = 1, e::text);
-  e := fn_staff_edit_invoice(jsonb_build_object('invoice_id', i, 'reason', 'لا شيء', 'bill_to', jsonb_build_object('name', 'شركة الاختبار', 'note', 'مرجع 77')));
-  perform t_record('IV08b an edit that changes nothing writes nothing', (e->>'unchanged')::boolean and (t_inv(i)).version = 2, e::text);
+    -- 0166: the change is a credit note plus a replacement; the original keeps its bill-to, its version and its history untouched
+    (e->>'ok')::boolean and inv.version = 1 and inv.bill_to->>'name' is distinct from 'شركة الاختبار' and jsonb_array_length(inv.versions) = 0
+    and (select bill_to->>'name' = 'شركة الاختبار' and snapshot->'bill_to'->>'name' = 'شركة الاختبار' and replaces_invoice_id = i and total_halalas = inv.total_halalas from invoices where id = (e->>'id')::uuid)
+    and (select doc_kind = 'credit_note' and credit_note_of = i and total_halalas = inv.total_halalas from invoices where id = (e->>'credit_note_id')::uuid)
+    and t_count(format('select count(*) from review_items where entity_id = %L and kind = %L and reason = %L', e->>'id', 'invoice_corrected', 'اسم الشركة على الفاتورة')) = 1
+    and t_count(format('select count(*) from audit_events where entity_id = %L and action = %L', e->>'id', 'invoice.corrected')) = 1, e::text);
+  -- the correction that changes nothing, asked on the replacement, writes nothing (no second credit note, no second replacement)
+  e2 := fn_staff_correct_invoice(jsonb_build_object('invoice_id', (e->>'id')::uuid, 'reason', 'لا شيء', 'bill_to', jsonb_build_object('name', 'شركة الاختبار', 'note', 'مرجع 77')));
+  perform t_record('IV08b a correction that changes nothing writes nothing', (e2->>'unchanged')::boolean and (select count(*) from invoices where reservation_id = res) = n_before + 2, e2::text);
 exception when others then perform t_record('IV08 an edit with its reason changes the bill-to, keeps the version before, and waits in the owner''s review list', false, sqlerrm); end $$;
 
 do $$ declare res uuid; d0 date := t_today() + 70; i jsonb; e jsonb; miss text[]; begin
@@ -256,29 +259,32 @@ do $$ declare res uuid; d0 date := t_today() + 70; i jsonb; e jsonb; miss text[]
   miss := t_missing(res);
   perform t_record('IV09b only lines that lower the bill are left → INVOICE_NOT_POSITIVE (no credit note; the invoice is edited instead)',
     t_fails(format('select fn_staff_issue_invoice(jsonb_build_object(%L, %L::uuid))', 'reservation_id', res), 'INVOICE_NOT_POSITIVE%') = 'ok', null);
-  e := fn_staff_edit_invoice(jsonb_build_object('invoice_id', (i->>'id')::uuid, 'reason', 'تضمين التسوية'));
-  perform t_record('IV09 a lower stay after its invoice: the closing says so, and the edit brings the invoice to the lines',
+  e := fn_staff_correct_invoice(jsonb_build_object('invoice_id', (i->>'id')::uuid, 'reason', 'تضمين التسوية', 'recompute', true));
+  perform t_record('IV09 a lower stay after its invoice: the closing says so, and the correction (credit note + replacement) brings the invoice to the lines',
     array_to_string(miss, ' ') like '%الفواتير تزيد%' and (e->>'total_halalas')::bigint = 18000 and t_uninv(res) = 0
-    and t_share((i->>'id')::uuid, 'adjustment') = -2000, array_to_string(miss, ' ') || ' | ' || e::text);
-exception when others then perform t_record('IV09 a lower stay after its invoice: the closing says so, and the edit brings the invoice to the lines', false, sqlerrm); end $$;
+    and t_share((e->>'id')::uuid, 'adjustment') = -2000, array_to_string(miss, ' ') || ' | ' || e::text);
+exception when others then perform t_record('IV09 a lower stay after its invoice: the closing says so, and the correction (credit note + replacement) brings the invoice to the lines', false, sqlerrm); end $$;
 
 do $$ declare res uuid := t_id('resP'); i uuid; m text; s bigint; t0 bigint; t1 bigint; begin
   select id, total_halalas into i, t0 from invoices where reservation_id = res and status = 'issued' and scope = 'remaining';
   perform t_login('a0000000-0000-0000-0000-000000000002', 'sup@test.local');
   m := t_fails(format('select fn_cancel_invoice(%L::uuid, %L)', i, 'خطأ'), 'FORBIDDEN%');
   perform t_record('IV10 cancelling an invoice: not the supervisor', m = 'ok', m);
-  m := t_fails(format('select fn_staff_edit_invoice(jsonb_build_object(%L, %L::uuid))', 'invoice_id', i), 'VALIDATION: reason%');
-  perform t_record('IV10b an edit without a reason is refused', m = 'ok', m);
+  m := t_fails(format('select fn_staff_correct_invoice(jsonb_build_object(%L, %L::uuid, %L, %L))', 'invoice_id', i, 'reason', 'x'), 'FORBIDDEN%');
+  perform t_record('IV10a a supervisor cannot correct an issued invoice (a correction holds a credit note: owner or manager only)', m = 'ok', m);
+  perform t_login('a0000000-0000-0000-0000-000000000008', 'mgr@test.local');
+  m := t_fails(format('select fn_staff_correct_invoice(jsonb_build_object(%L, %L::uuid))', 'invoice_id', i), 'VALIDATION: reason%');
+  perform t_record('IV10b a correction without a reason is refused', m = 'ok', m);
   perform t_login('a0000000-0000-0000-0000-000000000003', 'hk@test.local');
-  m := t_fails(format('select fn_staff_edit_invoice(jsonb_build_object(%L, %L::uuid, %L, %L))', 'invoice_id', i, 'reason', 'x'), 'FORBIDDEN%');
-  perform t_record('IV10c housekeeping cannot edit an invoice', m = 'ok', m);
+  m := t_fails(format('select fn_staff_correct_invoice(jsonb_build_object(%L, %L::uuid, %L, %L))', 'invoice_id', i, 'reason', 'x'), 'FORBIDDEN%');
+  perform t_record('IV10c housekeeping cannot correct an invoice', m = 'ok', m);
   perform t_login('a0000000-0000-0000-0000-000000000008', 'mgr@test.local');
   perform fn_cancel_invoice(i, 'أُصدرت بالخطأ');
   s := t_uninv(res);
   t1 := ((fn_staff_issue_invoice(jsonb_build_object('reservation_id', res)))->>'total_halalas')::bigint;
   perform t_record('IV10d the manager cancels: its shares are free again, a new invoice carries the same, the cancellation waits in the review list',
     s = t0 and t1 = t0 and t_count(format('select count(*) from review_items where entity_id = %L and kind = %L', i, 'invoice_cancelled')) = 1
-    and t_fails(format('select fn_staff_edit_invoice(jsonb_build_object(%L, %L::uuid, %L, %L))', 'invoice_id', i, 'reason', 'x'), 'INVOICE_STATUS_INVALID%') = 'ok',
+    and t_fails(format('select fn_staff_correct_invoice(jsonb_build_object(%L, %L::uuid, %L, %L))', 'invoice_id', i, 'reason', 'x'), 'INVOICE_STATUS_INVALID%') = 'ok',
     format('free %s, re-issued %s of %s', s, t1, t0));
 exception when others then perform t_record('IV10 cancelling an invoice: not the supervisor', false, sqlerrm); end $$;
 
@@ -287,10 +293,10 @@ do $$ declare res uuid := t_id('resA'); d0 date := t_today() + 20; i uuid; e jso
   select id into i from invoices where reservation_id = res and status = 'issued' and period_from = d0 + 2;
   perform t_login('a0000000-0000-0000-0000-000000000001', 'owner@test.local');
   perform t_record('IV11 a period moved onto another invoice''s nights is refused',
-    t_fails(format('select fn_staff_edit_invoice(jsonb_build_object(%L, %L::uuid, %L, %L, %L, %L::date))', 'invoice_id', i, 'reason', 'فترة', 'from', d0 + 1), 'INVOICE_PERIOD_OVERLAP%') = 'ok', null);
-  e := fn_staff_edit_invoice(jsonb_build_object('invoice_id', i, 'reason', 'ليلة واحدة', 'to', d0 + 3));
+    t_fails(format('select fn_staff_correct_invoice(jsonb_build_object(%L, %L::uuid, %L, %L, %L, %L::date))', 'invoice_id', i, 'reason', 'فترة', 'from', d0 + 1), 'INVOICE_PERIOD_OVERLAP%') = 'ok', null);
+  e := fn_staff_correct_invoice(jsonb_build_object('invoice_id', i, 'reason', 'ليلة واحدة', 'to', d0 + 3));
   perform t_record('IV11b a period made shorter carries less; what it lets go waits for another invoice',
-    (e->>'total_halalas')::bigint = 9000 and t_uninv(res) = 9000 and (t_inv(i)).period_to = d0 + 3 and (t_inv(i)).version = 2, e::text);
+    (e->>'total_halalas')::bigint = 9000 and t_uninv(res) = 9000 and (t_inv((e->>'id')::uuid)).period_to = d0 + 3 and (t_inv(i)).version = 1 and (t_inv(i)).period_to = d0 + 4, e::text);
 exception when others then perform t_record('IV11 a period moved onto another invoice''s nights is refused', false, sqlerrm); end $$;
 
 do $$ declare res uuid := t_id('resD'); d jsonb; begin
@@ -399,9 +405,9 @@ do $$ declare l jsonb; m text; n0 int; mk jsonb; ids uuid[]; s jsonb; begin
   perform t_login('a0000000-0000-0000-0000-000000000001', 'owner@test.local');
   l := fn_review_list('{}'::jsonb);
   n0 := (l->>'open_count')::int;
-  perform t_record('RL02 the owner sees what waits: corrections, edits, cancellations, with who, when and why',
+  perform t_record('RL02 the owner sees what waits: corrections (voucher and invoice), cancellations, with who, when and why',
     n0 >= 5 and exists (select 1 from jsonb_array_elements(l->'items') x where x->>'kind' = 'voucher_corrected' and x->>'created_by' is not null and x->>'reason' is not null)
-    and exists (select 1 from jsonb_array_elements(l->'items') x where x->>'kind' = 'invoice_edited' and x->>'internal_ref' is not null), format('open %s', n0));
+    and exists (select 1 from jsonb_array_elements(l->'items') x where x->>'kind' = 'invoice_corrected' and x->>'internal_ref' is not null), format('open %s', n0));
   select array_agg((x->>'id')::uuid) into ids from (select x from jsonb_array_elements(l->'items') x where x->>'kind' = 'voucher_corrected') s;
   mk := fn_review_mark(jsonb_build_object('ids', to_jsonb(ids), 'note', 'راجعتها'));
   l := fn_review_list(jsonb_build_object('status', 'reviewed'));
@@ -412,7 +418,7 @@ do $$ declare l jsonb; m text; n0 int; mk jsonb; ids uuid[]; s jsonb; begin
   s := fn_review_summary();
   perform t_login('a0000000-0000-0000-0000-000000000002', 'sup@test.local');
   perform t_record('RL04 the owner''s banner counts what waits by kind; anyone else gets nothing',
-    (s->>'open')::int = n0 - array_length(ids, 1) and (s->'by_kind'->>'invoice_edited')::int >= 1 and fn_review_summary() is null, s::text);
+    (s->>'open')::int = n0 - array_length(ids, 1) and (s->'by_kind'->>'invoice_corrected')::int >= 1 and fn_review_summary() is null, s::text);
 exception when others then perform t_record('RL01 the review list is the owner''s alone (the manager is refused)', false, sqlerrm); end $$;
 
 -- =====================================================================

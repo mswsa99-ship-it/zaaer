@@ -1,3 +1,4 @@
+import { onOperatorContextChange } from "./lib/operatorEntry";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter, HashRouter } from "react-router-dom";
@@ -23,6 +24,8 @@ const queryClient = new QueryClient({
     queries: { staleTime: 30_000, refetchOnWindowFocus: false, retry: 1 },
   },
 });
+
+onOperatorContextChange(() => queryClient.clear());   // enter, switch, leave: no hotel-scoped query result outlives the context
 
 // The hosted demo is served from a static path, so it uses hash routing; production keeps clean URLs.
 const Router = isDemo ? HashRouter : BrowserRouter;

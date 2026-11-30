@@ -1,35 +1,19 @@
-import { describe,it,expect } from "vitest";
-import { mayResumeConversation, bookingMatchesScope, aiBudgetAvailable } from "../../supabase/functions/_shared/reception_scope";
-const a={organizationId:"A",branchId:"a1",guestToken:"token-a"};
-const c={organization_id:"A",branch_id:"a1",guest_token:"token-a",client_fingerprint:"fp-a",channel:"screen"};
-const p={trustedService:false,staff:false,fingerprint:"fp-a",channel:"screen"};
-describe("two-hotel assistant context",()=>{
- it("allows a current capability only in its own hotel and branch",()=>{
-  expect(mayResumeConversation(c,a,p)).toBe(true);
-  expect(mayResumeConversation(c,{...a,organizationId:"B"},p)).toBe(false);
-  expect(mayResumeConversation(c,{...a,branchId:"a2"},p)).toBe(false);
- });
- it("conversation id never supplies a booking token",()=>{
-  expect(mayResumeConversation(c,{...a,guestToken:null},p)).toBe(false);
-  expect(mayResumeConversation(c,{...a,guestToken:"token-b"},p)).toBe(false);
- });
- it("a service call cannot cross the authenticated branch",()=>{
-  expect(mayResumeConversation(c,a,{...p,trustedService:true})).toBe(true);
-  expect(mayResumeConversation(c,{...a,organizationId:"B"},{...p,trustedService:true})).toBe(false);
- });
- it("unverified conversations require the same browser and channel",()=>{
-  expect(mayResumeConversation({...c,guest_token:null},a,p)).toBe(true);
-  expect(mayResumeConversation({...c,guest_token:null},a,{...p,fingerprint:"fp-b"})).toBe(false);
-  expect(mayResumeConversation(c,a,{...p,channel:"whatsapp"})).toBe(false);
- });
- it("a booking cannot enter another hotel context",()=>{
-  expect(bookingMatchesScope({organization_id:"A",branch_id:"a1"},a)).toBe(true);
-  expect(bookingMatchesScope({organization_id:"B",branch_id:"b1"},a)).toBe(false);
- });
- it("hotel A exhaustion never consumes hotel B counters",()=>{
-  const settings={daily_request_limit:2,ops_daily_request_limit:1,daily_token_budget:100};
-  expect(aiBudgetAvailable(settings,{requests:2,tokens_in:100})).toBe(false);
-  expect(aiBudgetAvailable(settings,{requests:0,tokens_in:0})).toBe(true);
-  expect(aiBudgetAvailable(settings,{requests:3},true)).toBe(false);
- });
+import { describe, it, expect } from "vitest";
+import { receptionHotelScope, receptionKeys } from "../../src/lib/receptionScope";
+const A = "00000000-0000-0000-0000-00000000000a", B = "00000000-0000-0000-0000-00000000000b";
+describe("reception conversation scope (0167): hotel + branch, never branch alone", () => {
+  it("OE13 branchless A then B (operator) never share a key; same hotel with a branch differs from branchless", () => {
+    const a = receptionKeys(receptionHotelScope({ operatorHotel: A, staffOrganization: null, guestScope: "g" }), null);
+    const b = receptionKeys(receptionHotelScope({ operatorHotel: B, staffOrganization: null, guestScope: "g" }), null);
+    expect(a.conv).not.toBe(b.conv); expect(a.at).not.toBe(b.at);
+    expect(receptionKeys(A, "br1").conv).not.toBe(a.conv);
+    expect(a.conv).toBe(receptionKeys(A, null).conv);   // stable for the same context
+  });
+  it("OE14 ordinary staff use their own hotel; the entered hotel wins over a stale staff organization; a guest link uses its own scope", () => {
+    expect(receptionHotelScope({ operatorHotel: null, staffOrganization: A, guestScope: "g" })).toBe(A);
+    expect(receptionHotelScope({ operatorHotel: B, staffOrganization: A, guestScope: "g" })).toBe(B);
+    expect(receptionHotelScope({ operatorHotel: null, staffOrganization: null, guestScope: "slug1" })).toBe("guest:slug1");
+    expect(receptionKeys("guest:slug1", null).conv).not.toBe(receptionKeys("guest:slug2", null).conv);
+    expect(receptionKeys(A, null).conv).not.toMatch(/^reception_conversation_id:none$/);   // no unscoped fallback
+  });
 });

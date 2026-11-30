@@ -10,6 +10,7 @@
  *    re-renders every consumer of `useBranch()`, so each page's branch-keyed effects refetch. Out-of-order
  *    responses are dropped with a request token.
  */
+import { onOperatorContextChange, operatorHotel } from "./operatorEntry";
 import { useLocation } from "react-router-dom";
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { guestScopeKey, currentGuestScope } from "./guestScope";
@@ -107,7 +108,11 @@ export function BranchProvider({ children }: { children: ReactNode }) {
   const { session, loading: authLoading, profile } = useAuth();
   const userId = currentGuestScope().guest ? null : session?.user?.id ?? null;
   // Persistence scope: the signed-in user (1:1 with the staff profile) or the shared guest scope.
-  const scope = authLoading ? null : userId ?? "guest:" + guestScopeKey();
+  // An operator inside a hotel gets that hotel's own scope: its branch list, stored branch and all-branches flag never carry over from another hotel.
+  const [, setCtxTick] = useState(0);
+  useEffect(() => onOperatorContextChange(() => setCtxTick((t) => t + 1)), []);
+  const opHotel = userId ? operatorHotel() : null;
+  const scope = authLoading ? null : userId ? (opHotel ? userId + "@" + opHotel : userId) : "guest:" + guestScopeKey();
 
   const [state, setState] = useState<{ scope: string | null; branches: BranchLite[]; loading: boolean; error: string | null }>({ scope: null, branches: [], loading: true, error: null });
   const [override, setOverride] = useState<{ scope: string; id: string } | null>(null);

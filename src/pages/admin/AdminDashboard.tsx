@@ -121,7 +121,7 @@ export default function AdminDashboard() {
       {header}
       {q.error
         ? <LoadErrorCard message={q.error} onRetry={q.reload} />
-        : <EmptyState icon={<DoorClosed className="h-10 w-10" />} title="لا يوجد فرع مصرّح لك" description="لوحة التحكم تعرض بيانات فرع واحد؛ اطلب من المالك إضافتك إلى فرع." />}
+        : <EmptyState icon={<DoorClosed className="h-10 w-10" />} title={profile?.role === "owner" ? "لا يوجد فرع في المنشأة بعد" : "لا يوجد فرع مصرّح لك"} description={profile?.role === "owner" ? "أضف أول فرع من صفحة إدارة الفروع لتظهر أرقام اللوحة." : "لوحة التحكم تعرض بيانات فرع واحد؛ اطلب من المالك إضافتك إلى فرع."} action={profile?.role === "owner" ? <Link to="/admin/branches" className="btn-primary text-sm">إدارة الفروع</Link> : undefined} />}
     </div>
   );
 

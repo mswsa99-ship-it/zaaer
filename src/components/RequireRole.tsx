@@ -51,8 +51,8 @@ export function RequireRole({ children }: { children?: ReactNode }) {
       return (
         <GuardCard
           icon={<Building2 className="h-6 w-6" />}
-          title={NO_BRANCH_MESSAGE}
-          description={owner ? "لا يوجد فرع فعال في المنشأة بعد؛ أضف فرعًا من صفحة الفروع ليبدأ العمل." : "لا يمكن عرض بيانات أي فرع قبل ربط حسابك بفرع واحد على الأقل."}
+          title={owner ? "لا يوجد فرع في المنشأة بعد" : NO_BRANCH_MESSAGE}
+          description={owner ? "أضف أول فرع من صفحة إدارة الفروع ليبدأ العمل." : "لا يمكن عرض بيانات أي فرع قبل ربط حسابك بفرع واحد على الأقل."}
           detail={branchError ? `تعذّر تحميل الفروع المخوّلة: ${branchError}` : undefined}
           action={
             <div className="flex flex-wrap gap-2">

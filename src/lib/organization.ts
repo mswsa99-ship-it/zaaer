@@ -3,12 +3,13 @@ import { useLocation } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { currentGuestScope, guestScopeKey } from "./guestScope";
 import { supabase } from "./supabase";
+import { operatorHotel } from "./operatorEntry";
 
 export interface OrganizationInfo { name_ar: string; name_en: string | null; logo: string | null; license_number?: string | null }
 interface Entry { value: OrganizationInfo | null; fresh: boolean; inflight: Promise<OrganizationInfo | null> | null }
 const entries = new Map<string, Entry>();
 const listeners = new Set<() => void>();
-function scopeKey(): string { return `${currentGuestScope().guest ? "guest" : "staff"}:${guestScopeKey()}`; }
+function scopeKey(): string { return `${currentGuestScope().guest ? "guest" : "staff"}:${guestScopeKey()}:${operatorHotel() ?? ""}`; }
 function storageKey(key: string): string { return "zaaer_org_name_v1:" + key; }
 function entry(key = scopeKey()): Entry {
   let e = entries.get(key);

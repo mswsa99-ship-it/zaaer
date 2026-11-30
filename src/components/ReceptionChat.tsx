@@ -11,6 +11,10 @@ import { Hotel, Send, BookCheck, ArrowLeft, ShieldCheck, UserRound, Bot, Calenda
 import { cn, formatClock } from "../lib/utils";
 import { aiChat, type AiReply } from "../lib/api";
 import { useBranch } from "../lib/branch";
+import { useAuth } from "../lib/auth";
+import { operatorHotel } from "../lib/operatorEntry";
+import { guestScopeKey } from "../lib/guestScope";
+import { receptionHotelScope, receptionKeys } from "../lib/receptionScope";
 import { supabase } from "../lib/supabase";
 import { useOrganizationName } from "../lib/organization";
 import { scriptedReply } from "../../supabase/functions/_shared/guardrails";
@@ -22,8 +26,6 @@ const WELCOME = (name: string): Message => ({
   content: `أهلًا وسهلًا في ${name}. كيف أخدمك؟`,
   actions: [{ label: "احجز الآن", value: "أرغب بحجز جديد" }, { label: "حجوزاتي", route: "/booking/lookup" }, { label: "مواعيد الوصول والمغادرة", value: "ما هي مواعيد الوصول والمغادرة؟" }],
 });
-const CONV_KEY_PREFIX = "reception_conversation_id";
-const CONV_AT_KEY_PREFIX = "reception_conversation_at";
 const CONV_MAX_AGE_MS = 6 * 60 * 60 * 1000;   // a conversation older than 6h starts fresh: the guest's situation has usually changed
 // four shortcuts only — everything else is one question away in the chat
 const QUICK = [
@@ -38,8 +40,12 @@ export default function ReceptionChat({ embedded = false }: { embedded?: boolean
   const [params] = useSearchParams();
   const { branchId, branch } = useBranch();
   const propertyName = useOrganizationName();
-  const CONV_KEY = `${CONV_KEY_PREFIX}:${branchId ?? "none"}`;
-  const CONV_AT_KEY = `${CONV_AT_KEY_PREFIX}:${branchId ?? "none"}`;
+  const { profile } = useAuth();
+  const keys = receptionKeys(receptionHotelScope({ operatorHotel: operatorHotel(), staffOrganization: profile?.organization_id, guestScope: guestScopeKey() }), branchId);
+  const CONV_KEY = keys.conv;
+  const CONV_AT_KEY = keys.at;
+  const scopeRef = useRef(keys.scope);
+  scopeRef.current = keys.scope;
   const [messages, setMessages] = useState<Message[]>([WELCOME(propertyName)]);
   const [input, setInput] = useState("");
   const [thinking, setThinking] = useState(false);
@@ -59,8 +65,8 @@ export default function ReceptionChat({ embedded = false }: { embedded?: boolean
 
   useEffect(() => { scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" }); }, [messages, thinking]);
 
-  const previousBranch = useRef(branchId);
-  useEffect(() => { if (previousBranch.current !== branchId) { previousBranch.current = branchId; resetConversation(); } }, [branchId]);
+  const previousScope = useRef(keys.scope);
+  useEffect(() => { if (previousScope.current !== keys.scope) { previousScope.current = keys.scope; resetConversation(); } }, [keys.scope]);
 
   // Supervisor replies after a hand-off arrive live
   useEffect(() => {
@@ -78,7 +84,9 @@ export default function ReceptionChat({ embedded = false }: { embedded?: boolean
     setMessages((m) => [...m, { id: crypto.randomUUID(), sender: "guest", content: trimmed }]);
     setThinking(true);
     let reply: AiReply | null = null;
+    const sentScope = keys.scope;   // the hotel + branch this question belongs to
     try { reply = await aiChat(trimmed, { conversationId, guestToken, branchId, channel: "screen" }); } catch { reply = null; }
+    if (scopeRef.current !== sentScope) { setThinking(false); return; }   // the hotel or branch changed while this was in flight: the answer belongs to the old one
     if (reply) {
       if (reply.conversation_id !== conversationId) { setConversationId(reply.conversation_id); try { sessionStorage.setItem(CONV_KEY, reply.conversation_id); sessionStorage.setItem(CONV_AT_KEY, String(Date.now())); } catch { /* ignore */ } }
       setStatus({ verified: reply.verified, handedOff: reply.handed_off, mode: reply.mode, aiStatus: reply.ai_status });
