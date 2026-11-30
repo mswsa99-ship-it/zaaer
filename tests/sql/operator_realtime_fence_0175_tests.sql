@@ -87,12 +87,16 @@ do $$ declare q text; begin
   'select fn_admin_update_staff(''{"staff_id":"17500000-0000-0000-0000-000000000010","email":"takeover@test.local","reason":"test"}''::jsonb)',
   'select fn_admin_staff_invite_target(''17500000-0000-0000-0000-000000000010'')',
   'select fn_admin_invite_staff(''{"email":"new-owner@test.local","full_name":"new owner","role":"owner"}''::jsonb)',
-  'select fn_staff_invite(''new-owner2@test.local'',''new owner'',''owner'',array[]::uuid[])'
+  'select fn_staff_invite(''new-owner2@test.local'',''new owner'',''owner'',array[]::uuid[])',
+  'select fn_admin_set_staff_active(''17500000-0000-0000-0000-000000000010'',false,''test'')',
+  'select fn_admin_force_logout(''17500000-0000-0000-0000-000000000010'',''test'')',
+  'select fn_admin_update_staff(''{"staff_id":"17500000-0000-0000-0000-000000000010","branch_ids":[],"reason":"test"}''::jsonb)',
+  'select fn_owner_save_permission_draft(''{"staff_id":"17500000-0000-0000-0000-000000000010","pages":{},"sensitive":[],"reason":"test"}''::jsonb)'
  ] loop
   begin execute q; insert into rf_res values('RF14 operator owner bypass refused: '||q,false);
   exception when insufficient_privilege then insert into rf_res values('RF14 operator owner bypass refused: '||q,true);end;
  end loop;
 end $$;
 select case when ok then 'PASS' else 'FAIL' end as result,name from rf_res;
-do $$ begin if exists(select 1 from rf_res where ok is not true) or (select count(*) from rf_res)<>26 then raise exception 'RT FENCE FAILED';end if;end $$;
+do $$ begin if exists(select 1 from rf_res where ok is not true) or (select count(*) from rf_res)<>30 then raise exception 'RT FENCE FAILED';end if;end $$;
 rollback;

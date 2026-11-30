@@ -136,9 +136,20 @@ grant execute on function fn_platform_staff_email_repair_begin(uuid,boolean) to 
 do $guard$ declare d text; a text; begin
  d:=pg_get_functiondef('public.fn_admin_update_staff(jsonb)'::regprocedure);
  a:='  if not found then raise exception ''NOT_FOUND: staff''; end if;';
- if position(a in d)=0 then raise exception '0174 staff-update anchor'; end if;
+ if (length(d)-length(replace(d,a,'')))/length(a)<>1 or position('declare sp staff_profiles%rowtype;' in d)=0 then raise exception '0174 staff-update anchor or sp declaration'; end if;
  execute replace(d,a,a||E'\n  if fn_in_operator_context() and (sp.role=''owner'' or coalesce(p->>''role'','''')=''owner'') then raise exception ''FORBIDDEN: operator cannot change an owner'' using errcode=''42501''; end if;');
  d:=pg_get_functiondef('public.fn_admin_staff_invite_target__impl(uuid)'::regprocedure);
- a:='begin';
+ a:=E'begin\n if not fn_has_role(''owner'') then raise exception ''FORBIDDEN'' using errcode=''42501'';end if;';
+ if (length(d)-length(replace(d,a,'')))/length(a)<>1 then raise exception '0174 invite-target anchor';end if;
  execute replace(d,a,a||E'\n if fn_in_operator_context() and exists(select 1 from staff_profiles where id=p_staff and organization_id=fn_user_org_id() and role=''owner'') then raise exception ''FORBIDDEN: operator cannot invite owner'' using errcode=''42501'';end if;');
+end $guard$;
+
+-- Owner removal/session revocation cannot be used as an indirect account takeover.
+do $guard$ declare d text;a text; f text; begin
+ foreach f in array array['fn_admin_set_staff_active(uuid,boolean,text)','fn_admin_force_logout(uuid,text)'] loop
+  d:=pg_get_functiondef(('public.'||f)::regprocedure);
+  a:='  if not found then raise exception ''NOT_FOUND: staff''; end if;';
+  if (length(d)-length(replace(d,a,'')))/length(a)<>1 or d not like '%sp staff_profiles%rowtype%' then raise exception '0174 owner route anchor: %',f;end if;
+  execute replace(d,a,a||E'\n  if fn_in_operator_context() and sp.role=''owner'' then raise exception ''FORBIDDEN: operator cannot remove or sign out owner'' using errcode=''42501'';end if;');
+ end loop;
 end $guard$;

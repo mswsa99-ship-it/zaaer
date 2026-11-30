@@ -109,4 +109,57 @@ begin
 end$function$
 
 ;
+CREATE OR REPLACE FUNCTION public.fn_admin_set_staff_active(p_staff uuid, p_active boolean, p_reason text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare sp staff_profiles%rowtype; n int := 0;
+begin
+  perform fn_require_cap('staff.manage');
+  if coalesce(trim(p_reason), '') = '' then raise exception 'VALIDATION: reason'; end if;
+  select * into sp from staff_profiles where id = p_staff and organization_id = fn_user_org_id() for update;
+  if not found then raise exception 'NOT_FOUND: staff'; end if;
+  if sp.id = fn_staff_id() then raise exception 'SELF_NOT_ALLOWED'; end if;
+  if sp.role = 'owner' and not fn_has_role('owner') then raise exception 'FORBIDDEN: only the owner changes an owner' using errcode = '42501'; end if;
+  if not fn_role_within_mine(sp.role) then raise exception 'FORBIDDEN: a role beyond your own' using errcode = '42501'; end if;
+  if sp.is_active = coalesce(p_active, sp.is_active) then return jsonb_build_object('ok', true, 'unchanged', true); end if;
+  if p_active and exists (select 1 from staff_profiles where organization_id = sp.organization_id and is_active and id <> sp.id and fn_person_name_key(full_name) = fn_person_name_key(sp.full_name)) then
+    raise exception 'DUPLICATE_NAME';
+  end if;
+  perform set_config('app.staff_reason', trim(p_reason), true);
+  begin
+  update staff_profiles set is_active = p_active, updated_at = now(), sessions_ended_at = case when p_active then sessions_ended_at else now() end where id = sp.id;
+  exception when unique_violation then declare c text; begin get stacked diagnostics c = constraint_name; if c = 'uq_staff_active_name' then raise exception 'DUPLICATE_NAME'; end if; raise; end;
+  end;
+  perform set_config('app.staff_reason', '', true);
+  if not p_active then n := fn_end_sessions(sp.auth_user_id); end if;
+  return jsonb_build_object('ok', true, 'is_active', p_active, 'sessions_ended', n);
+end $function$
+
+;
+CREATE OR REPLACE FUNCTION public.fn_admin_force_logout(p_staff uuid, p_reason text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare me staff_profiles%rowtype; sp staff_profiles%rowtype; n int;
+begin
+  perform fn_require_cap('staff.force_logout');
+  if coalesce(trim(p_reason), '') = '' then raise exception 'VALIDATION: reason'; end if;
+  select * into me from staff_profiles where id = fn_staff_id();
+  select * into sp from staff_profiles where id = p_staff and organization_id = me.organization_id for update;
+  if not found then raise exception 'NOT_FOUND: staff'; end if;
+  if sp.id = me.id then raise exception 'SELF_NOT_ALLOWED'; end if;
+  if not fn_cap_full('staff.force_logout') and sp.role in ('owner', 'manager') then raise exception 'FORBIDDEN: a manager signs out neither an owner nor a manager' using errcode = '42501'; end if;
+  n := fn_end_sessions(sp.auth_user_id);
+  update staff_profiles set sessions_ended_at = now() where id = sp.id;
+  perform fn_audit(sp.organization_id, null, me.id, 'staff.signed_out', 'staff_profile', sp.id,
+                   jsonb_build_object('reason', trim(p_reason), 'sessions_ended', n, 'role', sp.role, 'linked', sp.auth_user_id is not null));
+  return jsonb_build_object('ok', true, 'sessions_ended', n);
+end $function$
+
+;
 commit;
