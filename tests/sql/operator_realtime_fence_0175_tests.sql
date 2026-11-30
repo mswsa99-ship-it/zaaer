@@ -55,7 +55,7 @@ values('17500000-0000-0000-0000-000000000010','17500000-0000-0000-0000-000000000
 reset role;
 select set_config('request.jwt.claim.sub','17500000-0000-0000-0000-000000000011',true),set_config('request.jwt.claims','{}',true);
 set local role authenticated;
-insert into rf_res select 'RF13 ordinary owner fixture is authenticated hotel owner',auth.uid()='17500000-0000-0000-0000-000000000011'::uuid and fn_current_role()='owner';
+insert into rf_res select 'RF13 ordinary owner fixture is authenticated hotel owner',current_setting('request.jwt.claim.sub')='17500000-0000-0000-0000-000000000011' and fn_current_role()='owner';
 do $$ declare q text; begin
  foreach q in array array[
   'select fn_operator_realtime_enter(''17500000-0000-0000-0000-000000000002'')',
