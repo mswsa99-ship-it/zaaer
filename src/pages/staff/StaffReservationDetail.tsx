@@ -23,6 +23,7 @@ import { StayProgress, stagesDone, nextStep, type StaySection } from "../../comp
 import { StayCycle } from "../../components/StayCycle";
 import { GuestAlerts, OfficeGuestDialog, PlatformPanel, GroupPanel, StaySummaryDialog, GuestEntryBadge } from "../../components/Guests";
 import { opsApi, type ReservationDetail, type GroupSummary } from "../../lib/api";
+import { resyncOnSubscribed } from "../../lib/realtimeResync";
 
 interface Detail {
   id: string; internal_ref: string; external_ref: string | null; status: ReservationStatus;
@@ -140,7 +141,7 @@ export default function StaffReservationDetail() {
   // Realtime
   useEffect(() => {
     if (!id) return;
-    const ch = supabase.channel(`res-${id}`).on("postgres_changes",{event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("reservations")},()=>load()).subscribe();
+    const ch = supabase.channel(`res-${id}`).on("postgres_changes",{event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("reservations")},()=>load()).subscribe(resyncOnSubscribed(()=>load()));
     return () => { supabase.removeChannel(ch); };
   }, [id, load]);
 

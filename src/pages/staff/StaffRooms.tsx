@@ -17,6 +17,7 @@ import { useReservations } from "../../lib/hooks";
 import { useUnitLicenses } from "../../lib/unitLicense";
 import { DateRangePicker } from "../../components/DateRangePicker";
 import { deleteSignalScope } from "../../lib/operatorEntry";
+import { resyncOnSubscribed } from "../../lib/realtimeResync";
 
 const unitKey = (s: string) => latinDigits(s).toLowerCase().replace(/[\s\-_]/g, "");
 
@@ -44,7 +45,7 @@ export default function StaffRooms() {
   const lic = useUnitLicenses();
   const { reload } = board;
   useEffect(() => {
-    const ch = supabase.channel("units-board").on("postgres_changes",{event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("rooms")},()=>reload()).on("postgres_changes", {event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("rooms")},()=>reload()).on("postgres_changes",{event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("housekeeping_tasks")},()=>reload()).subscribe();
+    const ch = supabase.channel("units-board").on("postgres_changes",{event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("rooms")},()=>reload()).on("postgres_changes", {event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("rooms")},()=>reload()).on("postgres_changes",{event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("housekeeping_tasks")},()=>reload()).subscribe(resyncOnSubscribed(()=>reload()));
     return () => { supabase.removeChannel(ch); };
   }, [reload]);
 

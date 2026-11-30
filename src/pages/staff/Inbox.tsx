@@ -10,6 +10,7 @@ import { formatDateTime, COUNT } from "../../lib/utils";
 import { useAuth } from "../../lib/auth";
 import { inboxAffordances } from "../../lib/inboxAffordances";
 import { deleteSignalScope } from "../../lib/operatorEntry";
+import { resyncOnSubscribed } from "../../lib/realtimeResync";
 
 interface ConversationRow {
   id: string;
@@ -92,7 +93,7 @@ export default function Inbox() {
 
       .on("postgres_changes", {event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("conversations")},()=>loadConversations())
       .on("postgres_changes", {event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("conversation_messages")},()=>{loadConversations();if(selected)loadMessages(selected);})
-      .subscribe();
+      .subscribe(resyncOnSubscribed(()=>{loadConversations();if(selected)loadMessages(selected);}));
     // 0052: conversations are read by column (no guest token), so the list also refreshes on a timer in case a live
     // change of that table does not arrive
     const t = setInterval(() => { loadConversations(); if (selected) loadMessages(selected); }, 20000);

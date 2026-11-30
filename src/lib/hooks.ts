@@ -4,6 +4,7 @@ import { useBranchQuery, must } from "./useBranchQuery";
 import { useAuth } from "./auth";
 import { useBranch } from "./branch";
 import { deleteSignalScope } from "./operatorEntry";
+import { resyncOnSubscribed } from "./realtimeResync";
 
 export interface ReservationCard {
   id: string;
@@ -74,7 +75,7 @@ export function useReservations(filter?: { status?: string[]; todayOnly?: boolea
     const channel = supabase
       .channel(`reservations-realtime-${channelName}`)
       .on("postgres_changes", {event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("reservations")},()=>reload())
-      .subscribe();
+      .subscribe(resyncOnSubscribed(()=>reload()));
     return () => { supabase.removeChannel(channel); };
   }, [reload, channelName]);
 

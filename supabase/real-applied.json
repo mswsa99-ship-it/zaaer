@@ -1,4 +1,4 @@
 {
-  "version": "20261130040000",
-  "note": "newest migration applied by hand on the real project: 0173 (two platform_activity_inventory rows for hotel_exit_restore_jobs, after 0166, 0167, 0169, 0170, 0171, 0172 on 2026-11-30), ledgered in supabase_migrations.schema_migrations and read back; live and recorded inventory hashes equal, 132 inventory rows; fn_platform_hotels reads coverage complete after the operator refresh."
+  "version": "20261130070000",
+  "note": "newest migration applied by hand on the staging project ojcxkyyyhbbkqannemex on 2026-11-30: 0176 (after 0174 and 0175 in the same guarded run), ledgered in supabase_migrations.schema_migrations and read back: ledger_count 176, ledger_last 20261130070000; post-apply function hashes and the realtime publication equal the rehearsal's expected state (apply logs: apply-staging-run.log, apply-staging-run-resume0175.log). Earlier: 0173 (two platform_activity_inventory rows for hotel_exit_restore_jobs, after 0166, 0167, 0169, 0170, 0171, 0172)."
 }

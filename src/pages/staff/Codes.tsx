@@ -22,6 +22,7 @@ import { ROOM_STATUS_LABELS, roomStatusLabel, ROOM_STATUS_COLORS, CLEANLINESS_LA
 import { cn, formatDateTime, sinceArabic } from "../../lib/utils";
 import { useBranch } from "../../lib/branch";
 import { deleteSignalScope } from "../../lib/operatorEntry";
+import { resyncOnSubscribed } from "../../lib/realtimeResync";
 
 const CODE_RE = /^\d{4,8}$/;
 const RANK: Record<KeyboxState, number> = { change: 0, untested: 1, ok: 2, none: 3 };
@@ -65,7 +66,7 @@ export default function Codes() {
   useEffect(() => { setEditing(null); setShown(null); }, [branchId, allBranches]);
   useEffect(() => {
     // a check-out or a finished cleaning changes the unit: the list follows at once; the clock keeps «منذ …» current
-    const ch = supabase.channel("codes-board").on("postgres_changes", {event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("rooms")},()=>reload()).subscribe();
+    const ch = supabase.channel("codes-board").on("postgres_changes", {event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("rooms")},()=>reload()).subscribe(resyncOnSubscribed(()=>reload()));
     const timer = window.setInterval(() => { setClock((n) => n + 1); reload(); }, 30_000);
     return () => { supabase.removeChannel(ch); window.clearInterval(timer); };
   }, [reload]);

@@ -17,6 +17,7 @@ import { createContext, createElement, useCallback, useContext, useEffect, useMe
 import { guestScopeKey, currentGuestScope } from "./guestScope";
 import { supabase } from "./supabase";
 import { useAuth } from "./auth";
+import { resyncOnSubscribed } from "./realtimeResync";
 
 export interface BranchLite { id: string; name_ar: string; name_en?: string | null; check_in_time?: string; check_out_time?: string; tax_rate_bp?: number; prices_include_tax?: boolean; map_url?: string | null; booking_platform_url?: string | null; default_language?: "ar" | "en" }
 
@@ -133,7 +134,7 @@ export function BranchProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!userId) return;
     const ch=supabase.channel("branches-rt")
-      .on("postgres_changes",{event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("branches")},()=>setReloadTick(n=>n+1)).subscribe();
+      .on("postgres_changes",{event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("branches")},()=>setReloadTick(n=>n+1)).subscribe(resyncOnSubscribed(()=>setReloadTick(n=>n+1)));
     return ()=>{supabase.removeChannel(ch);};
   },[userId,opHotel]);
 

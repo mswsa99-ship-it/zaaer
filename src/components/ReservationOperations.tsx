@@ -26,6 +26,7 @@ import { formatCurrency, formatDateTime, todayISO, COUNT, radioGroupKeys } from 
 import { PrintButton, stayPrintContext } from "./PrintButton";
 import { buildVoucherPrint } from "../lib/printDocs";
 import { useBranches } from "../lib/branch";
+import { resyncOnSubscribed } from "../lib/realtimeResync";
 
 const sar = (h: number | undefined | null) => formatCurrency((h ?? 0) / 100);
 type Dialog = null | "receipt" | "deposit" | "refund" | "deposit_refund" | "deposit_apply" | "adjust" | "service" | "extend" | "switch" | "cancel" | "no_show" | "invoice" | "damage" | "company_tax";
@@ -62,7 +63,7 @@ export function ReservationOperations({ reservationId, refreshKey, onChanged }: 
   const groupRef = d?.reservation.group_ref as string | null | undefined;
   useEffect(() => { if (!groupRef) { setGroup(null); return; } opsApi.groupSummary(reservationId).then(setGroup).catch(() => setGroup(null)); }, [reservationId, groupRef, refreshKey]);
   useEffect(() => {
-    const ch = supabase.channel(`ops-${reservationId}`).on("postgres_changes", { event: "INSERT", schema: "public", table: "realtime_deletes", ...deleteSignalScope("financial_vouchers") }, () => load()).subscribe();
+    const ch = supabase.channel(`ops-${reservationId}`).on("postgres_changes", { event: "INSERT", schema: "public", table: "realtime_deletes", ...deleteSignalScope("financial_vouchers") }, () => load()).subscribe(resyncOnSubscribed(()=>load()));
     return () => { supabase.removeChannel(ch); };
   }, [reservationId, load]);
 

@@ -26,6 +26,7 @@ import { DisabledReason } from "../../components/DisabledReason";
 import { NeedsActionList, useNeedsAllowed } from "../../components/NeedsActionList";
 import { DateRangePicker } from "../../components/DateRangePicker";
 import { deleteSignalScope } from "../../lib/operatorEntry";
+import { resyncOnSubscribed } from "../../lib/realtimeResync";
 
 const PAGE = 25;
 type Row = ReservationRow & { branch_name?: string };
@@ -151,7 +152,7 @@ export default function StaffReservations() {
   const options = useBranchQuery<ReportFilterOptions | null>(async (b) => { const o = await listsApi.filterOptions(b); return o && "sources" in o ? (o as ReportFilterOptions) : null; }, [], null);
   const { data, branchId, reload } = list;
   useEffect(() => {
-    const ch = supabase.channel("res-list").on("postgres_changes", {event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("reservations")},()=>reload()).subscribe();
+    const ch = supabase.channel("res-list").on("postgres_changes", {event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("reservations")},()=>reload()).subscribe(resyncOnSubscribed(()=>reload()));
     return () => { supabase.removeChannel(ch); };
   }, [reload]);
 

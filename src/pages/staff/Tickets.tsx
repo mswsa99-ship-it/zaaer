@@ -11,6 +11,7 @@ import { Wrench, Plus, LifeBuoy, CheckCircle2 } from "lucide-react";
 import { formatDateTime } from "../../lib/utils";
 import { Field } from "../../components/forms";
 import { deleteSignalScope } from "../../lib/operatorEntry";
+import { resyncOnSubscribed } from "../../lib/realtimeResync";
 
 interface Ticket {
   id: string;
@@ -128,7 +129,7 @@ export default function Tickets() {
       .channel("tickets-rt")
       .on("postgres_changes", {event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("human_handoff_tickets")},()=>load())
       .on("postgres_changes",{event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("maintenance_tickets")},()=>load())
-      .subscribe();
+      .subscribe(resyncOnSubscribed(()=>load()));
     return () => { supabase.removeChannel(ch); };
   }, [load]);
 
