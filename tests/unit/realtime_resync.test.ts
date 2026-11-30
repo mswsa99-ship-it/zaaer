@@ -19,6 +19,10 @@ describe("realtime resync", () => {
     expect(bad).toEqual([]);
     const withSub = files.filter((f) => readFileSync(f, "utf8").includes("realtime_deletes") && readFileSync(f, "utf8").includes(".subscribe("));
     expect(withSub.length).toBe(11);
-    for (const f of withSub) expect(readFileSync(f, "utf8")).toContain("resyncOnSubscribed(");
+    // call sites, not files: every .subscribe( in these files carries the resync callback as its argument
+    let calls = 0, wired = 0;
+    for (const f of withSub) { const t = readFileSync(f, "utf8"); calls += (t.match(/\.subscribe\(/g) ?? []).length; wired += (t.match(/\.subscribe\(resyncOnSubscribed\(/g) ?? []).length; }
+    expect(calls).toBe(11);
+    expect(wired).toBe(calls);
   });
 });
