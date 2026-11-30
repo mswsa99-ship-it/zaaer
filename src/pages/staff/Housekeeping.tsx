@@ -10,7 +10,7 @@ import { useBranch } from "../../lib/branch";
 import { BranchPicker } from "../../components/BranchPicker";
 import { ROOM_STATUS_LABELS, roomStatusLabel, ROOM_STATUS_COLORS, CLEANLINESS_LABELS, CLEANLINESS_COLORS, TASK_STATUS_LABELS, TASK_PRIORITY_LABELS, type RoomStatus } from "../../lib/types";
 import { formatDateTime, radioGroupKeys } from "../../lib/utils";
-import { realtimeScope, deleteSignalScope } from "../../lib/operatorEntry";
+import { deleteSignalScope } from "../../lib/operatorEntry";
 
 interface Task { branch_id?: string; id: string; status: string; priority: string; room_id: string | null; facility_id: string | null; reservation_id: string | null; task_type_name_snapshot: string; assignee_id: string | null; scheduled_start: string; scheduled_end: string | null; description: string | null; created_at: string; version: number; room?: { room_number: string; status: RoomStatus; cleanliness: string } | null; facility?: { name: string } | null; assignee?: { full_name: string } | null }
 interface RoomLite { id: string; room_number: string; status: RoomStatus; cleanliness: string; branch_id?: string }
@@ -68,7 +68,7 @@ export default function Housekeeping() {
   const [inspect, setInspect] = useState<Task | null>(null); const [inspResult, setInspResult] = useState<"ok" | "notes">("ok"); const [inspNotes, setInspNotes] = useState(""); const [inspSuggested, setInspSuggested] = useState<number | null>(null);
   const { reload } = hk;
   useEffect(() => {
-    const ch = supabase.channel("hk-rt").on("postgres_changes", { event: "*", schema: "public", table: "housekeeping_tasks", ...realtimeScope() }, () => reload()).on("postgres_changes",{event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("housekeeping_tasks")},()=>reload()).on("postgres_changes", {event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("housekeeping_tasks")},()=>reload()).on("postgres_changes", { event: "*", schema: "public", table: "rooms", ...realtimeScope() }, () => reload()).on("postgres_changes",{event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("rooms")},()=>reload()).subscribe();
+    const ch = supabase.channel("hk-rt").on("postgres_changes",{event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("housekeeping_tasks")},()=>reload()).on("postgres_changes", {event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("housekeeping_tasks")},()=>reload()).on("postgres_changes",{event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("rooms")},()=>reload()).subscribe();
     return () => { supabase.removeChannel(ch); };
   }, [reload]);
 

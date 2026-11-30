@@ -1,6 +1,6 @@
 -- Refuse before any DDL even when a caller fails to use --single-transaction.
 do $$ begin
-  if exists (select 1 from pg_publication_tables where pubname='supabase_realtime' and (schemaname <> 'public' or tablename <> all(array['reservations','rooms','conversations','conversation_messages','human_handoff_tickets','maintenance_tickets','housekeeping_tasks','financial_vouchers','realtime_deletes','branches']))) then raise exception '0175: unexpected table in supabase_realtime, refusing publication-wide change'; end if;
+  if exists (select 1 from pg_publication_tables where pubname='supabase_realtime' and (schemaname <> 'public' or tablename <> all(array['realtime_deletes']))) then raise exception '0175: unexpected table in supabase_realtime, refusing publication-wide change'; end if;
 end $$;
 -- 0175 (FORWARD COMPATIBILITY, RECONSTRUCTED; not the lost 0168). Same realtime behaviour as the lost 0168 (sha256 7506b8eb...325b, kept as evidence only),
 -- rebuilt on the replacement 0167 identity (staff_profiles.is_system hidden owner row, platform_operators.is_active, fn_session_alive) instead of
@@ -188,7 +188,7 @@ do $$ declare t text;
 begin
  foreach t in array array['reservations','rooms','conversations','conversation_messages','human_handoff_tickets','maintenance_tickets','housekeeping_tasks','financial_vouchers','realtime_deletes','branches'] loop
   execute format('drop policy if exists %I on %I','rt_operator_select_'||t,t);
-  execute format('create policy %I on %I for select to authenticated using (organization_id in (select fn_rt_operator_orgs()))','rt_operator_select_'||t,t);
+  if t='realtime_deletes' then execute format('create policy %I on %I for select to authenticated using (organization_id in (select fn_rt_operator_orgs()))','rt_operator_select_'||t,t); end if;
  end loop;
  -- Publish only content-free invalidation rows, never business-table payloads.
  if exists (select 1 from pg_publication where pubname='supabase_realtime') then
@@ -201,8 +201,12 @@ end $$;
 do $$ declare t text; f text; begin
  foreach t in array array['reservations','rooms','conversations','conversation_messages','human_handoff_tickets','maintenance_tickets','housekeeping_tasks','financial_vouchers','branches'] loop
   f:=case t when 'branches' then 'fn_rt_branch_delete_signal' when 'conversation_messages' then 'fn_rt_message_delete_signal' else 'fn_rt_delete_signal' end;
+  execute format('drop trigger if exists zz_rt_insert_signal on public.%I',t);
+  execute format('drop trigger if exists zz_rt_update_signal on public.%I',t);
   execute format('create trigger zz_rt_insert_signal after insert on public.%I referencing new table as ot for each statement execute function %I()',t,f);
   execute format('create trigger zz_rt_update_signal after update on public.%I referencing new table as ot for each statement execute function %I()',t,f);
+  execute format('alter table public.%I enable always trigger zz_rt_insert_signal',t);
+  execute format('alter table public.%I enable always trigger zz_rt_update_signal',t);
  end loop;
 end $$;
 

@@ -1461,7 +1461,7 @@ describe("G10/G13/G14/G15/G22 — invoices, voucher correction and the review li
     await login("manager@demo.sa");
     await rpc("fn_cancel_invoice", { p_invoice: a.id, p_reason: "أُصدرت بالخطأ" });
     expect(await uninvoiced(r.id)).toBe(9000 + 18000);
-    expect(await fails(rpc("fn_staff_correct_invoice", { p: { invoice_id: a.id, reason: "x", bill_to: { name: "ش" } } }))).toBe("INVOICE_STATUS_INVALID");
+    expect(await fails(rpc("fn_staff_correct_invoice", { p: { invoice_id: a.id, reason: "x", bill_to: { name: "ش" } } }))).toBe("INVOICE_ALREADY_CORRECTED");
     expect((await issue(r.id, 20, 22)).total_halalas).toBe(18000);
     await login("owner@demo.sa");
     expect((await rpc<any>("fn_review_list", { p: { kind: "invoice_cancelled" } })).items.map((x: any) => x.entity_id)).toEqual([a.id]);

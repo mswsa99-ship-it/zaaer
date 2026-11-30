@@ -284,7 +284,7 @@ do $$ declare res uuid := t_id('resP'); i uuid; m text; s bigint; t0 bigint; t1 
   t1 := ((fn_staff_issue_invoice(jsonb_build_object('reservation_id', res)))->>'total_halalas')::bigint;
   perform t_record('IV10d the manager cancels: its shares are free again, a new invoice carries the same, the cancellation waits in the review list',
     s = t0 and t1 = t0 and t_count(format('select count(*) from review_items where entity_id = %L and kind = %L', i, 'invoice_cancelled')) = 1
-    and t_fails(format('select fn_staff_correct_invoice(jsonb_build_object(%L, %L::uuid, %L, %L))', 'invoice_id', i, 'reason', 'x'), 'INVOICE_STATUS_INVALID%') = 'ok',
+    and t_fails(format('select fn_staff_correct_invoice(jsonb_build_object(%L, %L::uuid, %L, %L))', 'invoice_id', i, 'reason', 'x'), 'INVOICE_ALREADY_CORRECTED%') = 'ok',
     format('free %s, re-issued %s of %s', s, t1, t0));
 exception when others then perform t_record('IV10 cancelling an invoice: not the supervisor', false, sqlerrm); end $$;
 

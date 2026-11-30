@@ -132,6 +132,28 @@ test.describe("invoices, voucher correction and the review list (phase 4)", () =
     await expect(repl.getByTestId("invoice-links")).toContainText(`بديلة عن الفاتورة ${original}`);
   });
 
+  test("IU02c cancellation issues one linked credit note, no replacement, immutable original", async ({page,loginAs,go}) => {
+    await loginAs("manager");
+    await openByRoom(page,go,"205","confirmed");
+    await page.getByRole("button",{name:"إنشاء فاتورة"}).click();
+    let dlg=page.getByRole("dialog");
+    await expect.poll(()=>previewTotal(dlg)).toBeGreaterThan(0);
+    await dlg.getByRole("button",{name:"إنشاء",exact:true}).click();
+    await expect(dlg).toBeHidden();
+    const original=page.getByTestId(/^invoice-INV-/).first();
+    await original.getByRole("button",{name:"إلغاء",exact:true}).click();
+    dlg=page.getByRole("dialog");
+    await expect(dlg).toContainText("دون فاتورة بديلة");
+    await dlg.getByLabel("السبب").fill("فاتورة صدرت بالخطأ");
+    await dlg.getByRole("button",{name:"إلغاء الفاتورة",exact:true}).click();
+    await expect(dlg).toBeHidden();
+    const all=page.getByTestId(/^invoice-INV-/);
+    await expect(all).toHaveCount(2);
+    await expect(all.locator("span").filter({hasText:/^إشعار دائن$/})).toHaveCount(1);
+    await expect(all.filter({hasText:"بديلة عن"})).toHaveCount(0);
+    await page.screenshot({path:"/downloads/cancel-credit-only.png",fullPage:true});
+  });
+
   test("IU02b the supervisor (legacy mode) is not offered the correction: the gate is owner or manager", async ({ page, loginAs, go }) => {
     await loginAs("supervisor");
     await openByRoom(page, go, "205", "confirmed");

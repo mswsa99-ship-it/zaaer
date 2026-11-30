@@ -59,11 +59,6 @@ select t_login('a0000000-0000-0000-0000-000000000002', 'sup@test.local');
 select t_record('4.9 المشرف لا يلغي الفاتورة',
   t_fails(format('select fn_cancel_invoice(%L, %L)', t_id('inv'), 'سبب المشرف'), 'FORBIDDEN%') = 'ok');
 select t_login('a0000000-0000-0000-0000-000000000001', 'owner@test.local');
--- an e-invoiced invoice is never cancelled
-select t_record('4.9 الفاتورة المُبلَّغ عنها إلكترونيًا لا تُلغى',
-  t_fails(format('select fn_cancel_invoice(%L, %L)', t_id('inv'), 'خطأ في الإصدار'), 'E_INVOICED_USE_CREDIT_NOTE%') = 'ok'
-  and (select status from invoices where id = t_id('inv')) = 'issued'
-  and (select count(*) from review_items where entity_id = t_id('inv') and kind = 'invoice_cancelled') = 0);
 -- the credit note needs a reason, and a failed attempt writes nothing (rollback)
 do $$ declare n_before int; r_before int; m text; begin
   select count(*) into n_before from invoices where reservation_id = t_id('res');
@@ -110,7 +105,7 @@ do $$ declare ok jsonb; begin
   ok := fn_cancel_invoice(t_id('inv_plain'), 'طلب الضيف الإلغاء');
   perform t_record('4.9 الفاتورة العادية تُلغى بسبب وبند مراجعة',
     (ok->>'ok')::boolean
-    and (select status from invoices where id = t_id('inv_plain')) = 'cancelled'
+    and (select status from invoices where id = t_id('inv_plain')) = 'issued' and exists(select 1 from invoices where credit_note_of=t_id('inv_plain')) and not exists(select 1 from invoices where replaces_invoice_id=t_id('inv_plain'))
     and exists (select 1 from review_items where kind = 'invoice_cancelled' and entity_id = t_id('inv_plain')));
 end $$;
 -- hotel isolation: the other hotel's owner cannot cancel or credit-note this invoice

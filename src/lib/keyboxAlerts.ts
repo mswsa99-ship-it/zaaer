@@ -8,7 +8,7 @@ import { supabase } from "./supabase";
 import { useAuth } from "./auth";
 import { useBranch } from "./branch";
 import { codesApi, type KeyboxAlerts } from "./api";
-import { realtimeScope, deleteSignalScope } from "./operatorEntry";
+import { deleteSignalScope } from "./operatorEntry";
 
 const CHANGED = "zaaer:keybox-changed";
 
@@ -41,7 +41,7 @@ export function useKeyboxAlerts(): KeyboxAlerts | null {
     const timer = window.setInterval(load, 30_000);
     window.addEventListener("focus", load);
     window.addEventListener(CHANGED, load);
-    const ch = supabase.channel(`keybox-alerts-${scopeKey}`).on("postgres_changes", { event: "*", schema: "public", table: "rooms", ...realtimeScope() }, () => load()).on("postgres_changes", {event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("rooms")},()=>load()).subscribe();
+    const ch = supabase.channel(`keybox-alerts-${scopeKey}`).on("postgres_changes", {event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("rooms")},()=>load()).subscribe();
     return () => {
       alive = false;
       window.clearInterval(timer);

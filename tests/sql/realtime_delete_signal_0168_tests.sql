@@ -6,10 +6,10 @@ grant all on rd_res to public;
 do $$ declare t text; n int; bad text; r record; src text; pq text; arr text; fdef text;
 begin
  -- every source trigger fires for every session role
- select string_agg(c.relname, ',') into bad from pg_class c join pg_trigger g on g.tgrelid=c.oid and g.tgname='zz_rt_delete_signal'
+ select string_agg(c.relname, ',') into bad from pg_class c join pg_trigger g on g.tgrelid=c.oid and g.tgname in ('zz_rt_delete_signal','zz_rt_insert_signal','zz_rt_update_signal')
   where g.tgenabled <> 'A';
- select count(*) into n from pg_trigger g where g.tgname='zz_rt_delete_signal' and g.tgenabled='A' and g.tgtype & 1 = 0;
- insert into rd_res values('RD1 the 9 delete triggers are ENABLE ALWAYS and statement-level', bad is null and n=9, coalesce(bad,'ok')||' '||n);
+ select count(*) into n from pg_trigger g where g.tgname in ('zz_rt_delete_signal','zz_rt_insert_signal','zz_rt_update_signal') and g.tgenabled='A' and g.tgtype & 1 = 0;
+ insert into rd_res values('RD1 all 27 change triggers are ENABLE ALWAYS and statement-level', bad is null and n=27, coalesce(bad,'ok')||' '||n);
  -- drift: the page list of each source policy is the page list the signal rule uses
  fdef := pg_get_functiondef('fn_rt_delete_visible(text,uuid)'::regprocedure); bad := '';
  for r in select * from (values ('reservations','staff_res_select'),('rooms','staff_rooms_select'),('maintenance_tickets','staff_maint_select'),('housekeeping_tasks','staff_hk_select'),('financial_vouchers','staff_vouchers_select'),('conversations','staff_conv_select'),('conversation_messages','staff_msg_select'),('human_handoff_tickets','staff_handoff_select')) v(tbl,pol) loop
@@ -40,7 +40,7 @@ begin
  delete from human_handoff_tickets where organization_id=o and kind='assistance';
  set local session_replication_role = origin;
  select count(*) into n from realtime_deletes where source='human_handoff_tickets';
- insert into rd_res values('RD6 a restore-style session (replica role) still signals', n=1, n::text);
+ insert into rd_res values('RD6 a restore-style session (replica role) still signals', n=2, n::text);
  -- cleanup: signals older than a day go, a bounded batch per statement; recent ones stay
  delete from realtime_deletes;
  insert into realtime_deletes(organization_id,branch_id,source,created_at) select o,b,'rooms',now()-interval '2 days' from generate_series(1,500);

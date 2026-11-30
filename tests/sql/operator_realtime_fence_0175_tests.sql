@@ -78,6 +78,21 @@ do $$ declare q text; begin
   exception when insufficient_privilege then insert into rf_res values ('RF12 ordinary hotel user refused: '||q,true);end;
  end loop;
 end $$;
+reset role;
+select set_config('request.jwt.claim.sub','17500000-0000-0000-0000-000000000001',true),set_config('request.headers','{"x-operator-hotel":"17500000-0000-0000-0000-000000000005"}',true);
+set local role authenticated;
+do $$ declare q text; begin
+ foreach q in array array[
+  'select fn_admin_update_staff(''{"staff_id":"17500000-0000-0000-0000-000000000010","role":"manager","reason":"test"}''::jsonb)',
+  'select fn_admin_update_staff(''{"staff_id":"17500000-0000-0000-0000-000000000010","email":"takeover@test.local","reason":"test"}''::jsonb)',
+  'select fn_admin_staff_invite_target(''17500000-0000-0000-0000-000000000010'')',
+  'select fn_admin_invite_staff(''{"email":"new-owner@test.local","full_name":"new owner","role":"owner"}''::jsonb)',
+  'select fn_staff_invite(''new-owner2@test.local'',''new owner'',''owner'',array[]::uuid[])'
+ ] loop
+  begin execute q; insert into rf_res values('RF14 operator owner bypass refused: '||q,false);
+  exception when insufficient_privilege then insert into rf_res values('RF14 operator owner bypass refused: '||q,true);end;
+ end loop;
+end $$;
 select case when ok then 'PASS' else 'FAIL' end as result,name from rf_res;
-do $$ begin if exists(select 1 from rf_res where ok is not true) or (select count(*) from rf_res)<>21 then raise exception 'RT FENCE FAILED';end if;end $$;
+do $$ begin if exists(select 1 from rf_res where ok is not true) or (select count(*) from rf_res)<>26 then raise exception 'RT FENCE FAILED';end if;end $$;
 rollback;

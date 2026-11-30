@@ -131,3 +131,14 @@ begin
 end $$;
 revoke all on function fn_platform_staff_email_repair_begin(uuid,boolean) from public,anon;
 grant execute on function fn_platform_staff_email_repair_begin(uuid,boolean) to authenticated;
+
+-- A platform operator cannot use owner-shaped staff RPCs to bypass owner login recovery restrictions.
+do $guard$ declare d text; a text; begin
+ d:=pg_get_functiondef('public.fn_admin_update_staff(jsonb)'::regprocedure);
+ a:='  if not found then raise exception ''NOT_FOUND: staff''; end if;';
+ if position(a in d)=0 then raise exception '0174 staff-update anchor'; end if;
+ execute replace(d,a,a||E'\n  if fn_in_operator_context() and (sp.role=''owner'' or coalesce(p->>''role'','''')=''owner'') then raise exception ''FORBIDDEN: operator cannot change an owner'' using errcode=''42501''; end if;');
+ d:=pg_get_functiondef('public.fn_admin_staff_invite_target__impl(uuid)'::regprocedure);
+ a:='begin';
+ execute replace(d,a,a||E'\n if fn_in_operator_context() and exists(select 1 from staff_profiles where id=p_staff and organization_id=fn_user_org_id() and role=''owner'') then raise exception ''FORBIDDEN: operator cannot invite owner'' using errcode=''42501'';end if;');
+end $guard$;

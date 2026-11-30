@@ -140,7 +140,7 @@ export default function StaffReservationDetail() {
   // Realtime
   useEffect(() => {
     if (!id) return;
-    const ch = supabase.channel(`res-${id}`).on("postgres_changes", { event: "*", schema: "public", table: "reservations", filter: `id=eq.${id}` }, () => load()).on("postgres_changes",{event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("reservations")},()=>load()).subscribe();
+    const ch = supabase.channel(`res-${id}`).on("postgres_changes",{event:"INSERT",schema:"public",table:"realtime_deletes",...deleteSignalScope("reservations")},()=>load()).subscribe();
     return () => { supabase.removeChannel(ch); };
   }, [id, load]);
 

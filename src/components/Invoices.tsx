@@ -200,7 +200,7 @@ function CancelInvoiceDialog({ inv, onClose, onDone }: { inv: Invoice | null; on
   return (
     <Modal open title={`إلغاء الفاتورة ${inv.number}`} onClose={onClose}>
       <ActionForm onSubmit={async () => { if (!reason.trim()) throw new Error("VALIDATION: reason"); await invoiceApi.cancel(inv.id, reason.trim()); await onDone(); }}>
-        <div className="mb-3 flex items-start gap-2 rounded-xl bg-warning-500/10 p-3 text-xs text-warning-700"><ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />تبقى الفاتورة مسجلة بحالة «ملغاة»، ويعود ما حملته إلى «لم يُفوتر»، ويظهر الإلغاء في قائمة المراجعة للمالك. الإقامة المغلقة تعود إلى «غادر» حتى تُفوتر من جديد.</div>
+        <div className="mb-3 flex items-start gap-2 rounded-xl bg-warning-500/10 p-3 text-xs text-warning-700"><ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />تبقى الفاتورة الأصلية دون تغيير ويصدر إشعار دائن مرتبط بها لإلغائها، دون فاتورة بديلة. يعود المبلغ إلى «لم يُفوتر» ويظهر الإلغاء في قائمة المراجعة للمالك.</div>
         <ReasonInput value={reason} onChange={setReason} />
         <Submit label="إلغاء الفاتورة" onCancel={onClose} danger />
       </ActionForm>

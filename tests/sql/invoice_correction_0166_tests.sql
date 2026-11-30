@@ -174,7 +174,7 @@ do $$ declare m text; begin
   begin update invoices set cancel_reason = 'changed' where id = pg_temp.t_id('inv4'); m := m || '/changed'; exception when others then m := m || '/frozen'; end;
   insert into kv values ('cancel_plain', m);
 end $$;
-insert into res select 'T17b plain cancel of a never-corrected invoice behaves as before, then the row is frozen', (select v from kv where k='cancel_plain')='ok/frozen' and (select status from invoices where id=pg_temp.t_id('inv4'))='cancelled', (select v from kv where k='cancel_plain');
+insert into res select 'T17b cancellation creates only linked credit note, original immutable, no replacement', (select v from kv where k='cancel_plain')='ok/frozen' and (select status from invoices where id=pg_temp.t_id('inv4'))='issued' and (select count(*) from invoices where credit_note_of=pg_temp.t_id('inv4'))=1 and not exists(select 1 from invoices where replaces_invoice_id=pg_temp.t_id('inv4')), (select v from kv where k='cancel_plain');
 -- T18 e_invoice_ref may be set once from null and never changed
 do $$ declare a text; b text; begin
   update invoices set e_invoice_ref = 'REF-1' where id = pg_temp.t_id('inv3');

@@ -84,7 +84,7 @@ for INV in "$I4" "$I5"; do
   OUT=none
   if [ "$OV" = yes ] && [ "$W" = 1 ]; then
     if [ "$CN" = 1 ] && [ "$RP" = 1 ] && [ "$ST" = issued ] && [ "$ER" = "1 INVOICE_ALREADY_CORRECTED;" ]; then OUT=correction-won; fi
-    if [ "$CN" = 0 ] && [ "$RP" = 0 ] && [ "$ST" = cancelled ] && [ "$ER" = "1 INVOICE_STATUS_INVALID;" ]; then OUT=cancel-won; fi
+    if [ "$CN" = 1 ] && [ "$RP" = 0 ] && [ "$ST" = issued ] && [ "$ER" = "1 INVOICE_ALREADY_CORRECTED;" ]; then OUT=cancel-won; fi
   fi
   if [ "$OUT" != none ]; then R=ok; else R=bad; fi
   verdict $R "RC-R3.$n overlapping correction and plain cancel of one invoice: one winner, exactly one consistent outcome ($OUT: $ST, credit notes $CN, replacements $RP, loser error exact)" "overlap=$OV winners=$W st=$ST cn=$CN rp=$RP err=$ER"
@@ -101,7 +101,7 @@ echo "-- R3.3 cancel-held winners=$W status=$ST credit_notes=$CN replacements=$R
 SL=$(grep -h '^SL ' $T/rc-g.$$ | sed 's/^SL //'); EN=$(grep -h '^EN ' $T/rc-h.$$ | sed 's/^EN //'); ST2=$(grep -h '^ST ' $T/rc-h.$$ | sed 's/^ST //')
 WAITED=no; [ -n "$SL" ] && [ -n "$EN" ] && [ -n "$ST2" ] && [[ "$ST2" < "$SL" ]] && [[ "$EN" > "$SL" || "$EN" = "$SL" ]] && WAITED=yes
 echo "-- R3.3 B started before A's commit window ended and finished after it: $WAITED (B start $ST2, A end-of-hold $SL, B end $EN)"
-if [ "$W" = 1 ] && [ "$CN" = 0 ] && [ "$RP" = 0 ] && [ "$ST" = cancelled ] && [ "$ER" = "1 INVOICE_STATUS_INVALID;" ] && [ "$WAITED" = yes ]; then R=ok; else R=bad; fi
-verdict $R "RC-R3.3 cancel committed first (held open): the cancel wins, no credit note, no replacement, the correction refused with exactly INVOICE_STATUS_INVALID, and the correction request waited for the cancel to commit" "w=$W st=$ST cn=$CN rp=$RP err=$ER"
+if [ "$W" = 1 ] && [ "$CN" = 1 ] && [ "$RP" = 0 ] && [ "$ST" = issued ] && [ "$ER" = "1 INVOICE_ALREADY_CORRECTED;" ] && [ "$WAITED" = yes ]; then R=ok; else R=bad; fi
+verdict $R "RC-R3.3 cancel committed first (held open): the cancel wins, one credit note, no replacement, the correction refused with exactly INVOICE_ALREADY_CORRECTED, and the correction request waited for the cancel to commit" "w=$W st=$ST cn=$CN rp=$RP err=$ER"
 rm -f $T/rc-?.$$
 exit $FAIL

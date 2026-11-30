@@ -1,3 +1,4 @@
+import { deleteSignalScope } from "../lib/operatorEntry";
 /**
  * Stay management + financial ledger for one reservation (Zaaer core):
  * charges · receipts/deposits · refunds · invoices · extend/shorten · switch room · cancel / no-show · allocation history.
@@ -61,7 +62,7 @@ export function ReservationOperations({ reservationId, refreshKey, onChanged }: 
   const groupRef = d?.reservation.group_ref as string | null | undefined;
   useEffect(() => { if (!groupRef) { setGroup(null); return; } opsApi.groupSummary(reservationId).then(setGroup).catch(() => setGroup(null)); }, [reservationId, groupRef, refreshKey]);
   useEffect(() => {
-    const ch = supabase.channel(`ops-${reservationId}`).on("postgres_changes", { event: "*", schema: "public", table: "financial_vouchers", filter: `reservation_id=eq.${reservationId}` }, () => load()).subscribe();
+    const ch = supabase.channel(`ops-${reservationId}`).on("postgres_changes", { event: "INSERT", schema: "public", table: "realtime_deletes", ...deleteSignalScope("financial_vouchers") }, () => load()).subscribe();
     return () => { supabase.removeChannel(ch); };
   }, [reservationId, load]);
 

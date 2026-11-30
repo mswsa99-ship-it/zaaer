@@ -1351,9 +1351,13 @@ const rpcsMore: Record<string, (a: any) => any> = {
         .map((e) => ({ action: e.action, entity_type: e.entity_type, entity_id: e.entity_id, actor_id: e.actor_id, actor_name: name(e.actor_id), source: e.source, result: e.result, created_at: e.created_at })) };
   },
   fn_cancel_invoice: ({ p_invoice, p_reason }) => { requireRole("owner", "manager"); nonEmpty(p_reason, "reason"); const inv = byId("invoices", p_invoice); if (!inv) throw new Error("NOT_FOUND"); requireBranch(inv.branch_id); if (inv.status !== "issued" || (inv.doc_kind ?? "invoice") !== "invoice") throw new Error("INVOICE_STATUS_INVALID"); if (isCredited(inv.id)) throw new Error("INVOICE_ALREADY_CORRECTED");
-    Object.assign(inv, { status: "cancelled", cancelled_at: nowISO(), cancelled_by: staffId(), cancel_reason: p_reason }); emit("invoices"); syncInvoiceMarkers(inv.reservation_id);
-    addReview(inv.branch_id, "invoice_cancelled", "invoice", inv.id, inv.reservation_id, `إلغاء الفاتورة ${inv.number}`, p_reason, { number: inv.number, total_halalas: inv.total_halalas });
-    audit(inv.branch_id, "invoice.cancelled", "invoice", inv.id, { before: { status: "issued" }, after: { status: "cancelled" }, reason: p_reason }); syncClosed(inv.reservation_id); return { ok: true }; },
+    return atomically(() => {
+      const cn: Row = { ...inv, id: uid(), number: nextNumber("INV"), doc_kind: "credit_note", origin: "credit_note", credit_note_of: inv.id, replaces_invoice_id: null, e_invoice_ref: null, status: "issued", version: 1, versions: [], issued_by: staffId(), issued_at: nowISO(), updated_at: null, updated_by: null };
+      T("invoices").push(cn); emit("invoices"); syncInvoiceMarkers(inv.reservation_id);
+      addReview(inv.branch_id,"invoice_cancelled","invoice",inv.id,inv.reservation_id,`إلغاء الفاتورة ${inv.number}`,p_reason,{number:inv.number,credit_note_number:cn.number});
+      audit(inv.branch_id,"invoice.credit_note","invoice",cn.id,{after:{credit_note_of:inv.id,total_halalas:cn.total_halalas},reason:p_reason});
+      audit(inv.branch_id,"invoice.cancelled","invoice",inv.id,{after:{credit_note_id:cn.id,replacement:false},reason:p_reason});
+      syncClosed(inv.reservation_id); return {ok:true,credit_note_id:cn.id,credit_note_number:cn.number,replacement:false}; }); },
 
   // ---- housekeeping ----
   fn_hk_create_task: ({ p }) => { requireCap("task.work"); if (!!p.room_id === !!p.facility_id) throw new Error("VALIDATION: one_target"); const target = p.room_id ? byId("rooms", p.room_id) : byId("facilities", p.facility_id); if (!target || target.archived_at) throw new Error("NOT_FOUND: target"); requireBranch(target.branch_id); const tt = byId("task_types", p.task_type_id); if (!tt || tt.branch_id !== target.branch_id || tt.archived_at) throw new Error("BRANCH_MISMATCH: task_type"); if (p.reservation_id && byId("reservations", p.reservation_id)?.branch_id !== target.branch_id) throw new Error("BRANCH_MISMATCH: reservation"); if (p.assignee_id && !staffInBranch(p.assignee_id, target.branch_id)) throw new Error("ASSIGNEE_NOT_IN_BRANCH");
@@ -2001,7 +2005,7 @@ const rpcsInvoices: Record<string, (a: any) => any> = {
     const shares = (ls: Row[]) => JSON.stringify(ls.map((l) => [String(l.charge_id), String(l.amount_halalas)]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)));
     if (shares(inv.snapshot?.lines ?? []) === shares(lines) && pf === inv.period_from && pt === inv.period_to && canon(bt) === canon(inv.bill_to)) return { ok: true, unchanged: true, id: inv.id, number: inv.number };
     return atomically(() => {
-      const cn: Row = { ...inv, id: uid(), number: nextNumber("INV"), doc_kind: "credit_note", origin: "credit_note", credit_note_of: inv.id, replaces_invoice_id: null, status: "issued", version: 1, versions: [],
+      const cn: Row = { ...inv, id: uid(), number: nextNumber("INV"), doc_kind: "credit_note", origin: "credit_note", credit_note_of: inv.id, replaces_invoice_id: null, e_invoice_ref: null, status: "issued", version: 1, versions: [],
         snapshot: { ...inv.snapshot }, issued_by: staffId(), issued_at: nowISO(), updated_at: null, updated_by: null, cancelled_by: null, cancelled_at: null, cancel_reason: null };
       T("invoices").push(cn);
       const rep: Row = { ...inv, id: uid(), number: nextNumber("INV"), doc_kind: "invoice", credit_note_of: null, replaces_invoice_id: inv.id, status: "issued", version: 1, versions: [], period_from: pf, period_to: pt, bill_to: bt,
