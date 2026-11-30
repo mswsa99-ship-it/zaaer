@@ -60,10 +60,17 @@ const byId = (t: string, id: string | null | undefined) => (id ? T(t).find((r) =
 type Listener = { table: string; cb: () => void };
 const listeners = new Set<Listener>();
 let emitTimer: number | null = null; const dirty = new Set<string>();
+/** The server publishes only content-free signals (table realtime_deletes, one per insert, update or delete, with the source table named in `source`).
+ *  A demo listener on that signal fires whenever the demo changes the table the signal names; an operator-scoped one (no source in the filter) fires on any change. */
+function signalSourceTable(f: { table: string; filter?: string }): string {
+  if (f.table !== "realtime_deletes") return f.table;
+  const m = /^source=eq\.(.+)$/.exec(f.filter ?? "");
+  return m ? m[1] : "*";
+}
 function emit(table: string) { dirty.add(table); persist(); notifyLater(); }
 function notifyLater() {
   if (emitTimer) return;
-  emitTimer = window.setTimeout(() => { emitTimer = null; const tables = [...dirty]; dirty.clear(); for (const l of listeners) if (tables.includes(l.table)) { try { l.cb(); } catch { /* ignore */ } } }, 60);
+  emitTimer = window.setTimeout(() => { emitTimer = null; const tables = [...dirty]; dirty.clear(); for (const l of listeners) if (l.table === "*" || tables.includes(l.table)) { try { l.cb(); } catch { /* ignore */ } } }, 60);
 }
 function emitAll(save = true) { for (const t of Object.keys(S)) dirty.add(t); if (save) persist(); notifyLater(); }
 // two tabs of the demo see each other's changes: a store another tab wrote is adopted here as it is (an owner's forced
@@ -3093,7 +3100,7 @@ export function createDemoClient() {
         return { data: { user: session.user }, error: null };
       },
     },
-    channel: (_name: string) => { const mine: Listener[] = []; const ch = { on: (_e: string, f: { table: string }, cb: () => void) => { const l = { table: f.table, cb }; mine.push(l); listeners.add(l); return ch; }, subscribe: () => ch, unsubscribe: () => { for (const l of mine) listeners.delete(l); }, _mine: mine }; return ch; },
+    channel: (_name: string) => { const mine: Listener[] = []; const ch = { on: (_e: string, f: { table: string; filter?: string }, cb: () => void) => { const l = { table: signalSourceTable(f), cb }; mine.push(l); listeners.add(l); return ch; }, subscribe: () => ch, unsubscribe: () => { for (const l of mine) listeners.delete(l); }, _mine: mine }; return ch; },
     removeChannel: async (ch: { _mine?: Listener[] }) => { for (const l of ch?._mine ?? []) listeners.delete(l); return "ok"; },
     // the test hooks __demoLatency / __demoFail apply to a function call as "fn:<name>" (detail = its body as JSON),
     // exactly as they do to an RPC ("rpc:<name>") or a table read — so a test can replay a slow or failed function

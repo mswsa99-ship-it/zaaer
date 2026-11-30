@@ -9,11 +9,15 @@ for (const w of [360, 390]) {
       await expect(page).toHaveURL(/#\/platform$/);
       const cards = page.getByTestId("hotel-cards").locator("li");
       await expect(cards.first()).toBeVisible();
-      const btn = cards.first().getByRole("button");
-      const box = (await btn.boundingBox())!;
-      expect(box.height).toBeGreaterThanOrEqual(44);
-      expect(box.x).toBeGreaterThanOrEqual(0);
-      expect(box.x + box.width).toBeLessThanOrEqual(w);
+      // each card has two actions since the operator can enter a hotel: enter, and suspend/activate. Both must meet the hit-area rules.
+      const enterBtn = cards.first().getByTestId("operator-enter");
+      const btn = cards.first().getByRole("button", { name: /^(إيقاف|تفعيل)/ });
+      for (const b of [enterBtn, btn]) {
+        const box = (await b.boundingBox())!;
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(w);
+      }
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
       // same confirmation as the table: a reason of 5+ characters is required, nothing is written before it
       await btn.click();

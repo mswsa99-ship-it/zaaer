@@ -151,7 +151,7 @@ test.describe("invoices, voucher correction and the review list (phase 4)", () =
     await expect(all).toHaveCount(2);
     await expect(all.locator("span").filter({hasText:/^إشعار دائن$/})).toHaveCount(1);
     await expect(all.filter({hasText:"بديلة عن"})).toHaveCount(0);
-    await page.screenshot({path:"/downloads/cancel-credit-only.png",fullPage:true});
+    await page.screenshot({path:`${process.env.E2E_SHOT_DIR ?? "test-results/screens"}/cancel-credit-only.png`,fullPage:true});
   });
 
   test("IU02b the supervisor (legacy mode) is not offered the correction: the gate is owner or manager", async ({ page, loginAs, go }) => {

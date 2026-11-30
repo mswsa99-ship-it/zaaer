@@ -88,6 +88,8 @@ test("CAL1 departure picker: days up to the arrival are disabled, click is rejec
     await dlg.getByRole("button", { name: "موافق" }).click();
     await expect(page.getByRole("button", { name: "المغادرة", exact: true }).locator("bdi")).not.toHaveText(arrival);   // the rejected click chose nothing
   }
+  // when the arrival day is not on the month the picker opens on (e.g. the last day of a month), the dialog is still open from the first click
+  if (await dlg.isVisible()) { await page.keyboard.press("Escape"); await expect(dlg).toBeHidden(); }
   await page.getByRole("button", { name: "المغادرة", exact: true }).click();
   const disabledCount = await dlg.locator("button[data-day]:disabled").count();
   expect(disabledCount).toBeGreaterThan(0);
