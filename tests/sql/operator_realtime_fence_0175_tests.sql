@@ -79,6 +79,8 @@ do $$ declare q text; begin
  end loop;
 end $$;
 reset role;
+insert into auth.users(id,email,email_confirmed_at) values('17500000-0000-0000-0000-000000000001','unlinked-owner@test.local',now()) on conflict (id) do update set email='unlinked-owner@test.local',email_confirmed_at=now();
+insert into staff_profiles(id,organization_id,full_name,email,role,is_active,auth_user_id) values('17500000-0000-0000-0000-000000000077','17500000-0000-0000-0000-000000000005','invited owner not signed in','unlinked-owner@test.local','owner',true,null);
 create temp table rf_h as select (select md5(string_agg(t::text,'|' order by id)) from staff_profiles t) sp,(select md5(string_agg(t::text,'|' order by staff_id,branch_id)) from branch_memberships t) bm,(select md5(string_agg(t::text,'|' order by staff_id)) from staff_page_access t) pa,(select md5(string_agg(t::text,'|' order by staff_id)) from staff_permission_drafts t) pd;
 grant all on rf_h to public;
 select set_config('request.jwt.claim.sub','17500000-0000-0000-0000-000000000001',true),set_config('request.headers','{"x-operator-hotel":"17500000-0000-0000-0000-000000000005"}',true);
@@ -134,20 +136,40 @@ do $$ declare q text; begin
   exception when others then insert into rf_res values('RF16 email route refused without forced repair: '||q,true);end;
  end loop;
 end $$;
--- RF18 self-service routes called in operator context must neither claim nor create an owner
-do $$ declare j jsonb; begin
+-- RF18 self-service routes called in operator context: exact refusal, no claim, no new hotel
+do $$ declare j jsonb; st text; msg text; orgs_before bigint; begin
+ select count(*) into orgs_before from organizations;
  begin j:=fn_claim_staff_profile('Takeover');
-  insert into rf_res values('RF18 operator claim_staff_profile does not claim anything',coalesce((j->>'ok')::boolean,false)=false and coalesce((j->>'claimed')::boolean,false)=false);
- exception when others then insert into rf_res values('RF18 operator claim_staff_profile does not claim anything',true);end;
- begin perform fn_owner_register_hotel('{"name_ar":"فندق اختبار","branch_name":"رئيسي","full_name":"Takeover Owner"}'::jsonb);
-  insert into rf_res values('RF18 operator owner_register_hotel refused',false);
- exception when others then insert into rf_res values('RF18 operator owner_register_hotel refused',true);end;
+  insert into rf_res values('RF18 operator claim_staff_profile returns exactly PLATFORM_ACCOUNT',coalesce((j->>'ok')::boolean,true)=false and j->>'error'='PLATFORM_ACCOUNT');
+ exception when others then insert into rf_res values('RF18 operator claim_staff_profile returns exactly PLATFORM_ACCOUNT',false);end;
+ begin perform fn_owner_register_hotel('{"name_ar":"hotel test","branch_name":"main","full_name":"Takeover Owner"}'::jsonb);
+  insert into rf_res values('RF18 operator owner_register_hotel refused with 42501 PLATFORM_ACCOUNT',false);
+ exception when others then get stacked diagnostics st=returned_sqlstate,msg=message_text;
+  insert into rf_res values('RF18 operator owner_register_hotel refused with 42501 PLATFORM_ACCOUNT',st='42501' and msg='PLATFORM_ACCOUNT');end;
 end $$;
 -- RF17 catalog completeness: every authenticated-executable public function that writes owner-adjacent tables is in the reviewed list
 insert into rf_res select 'RF17 owner-adjacent writer functions equal the reviewed list: '||coalesce((select string_agg(proname,',' order by proname) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where nspname='public' and prokind='f' and has_function_privilege('authenticated',p.oid,'execute') and proname !~ '^(t_|_)' and pg_get_functiondef(p.oid) ~* '(insert into|update|delete from)\s+(public\.)?(staff_profiles|staff_page_access|branch_memberships|staff_permission_drafts)' and proname not in ('fn_admin_force_logout','fn_admin_invite_staff','fn_admin_set_staff_active','fn_admin_update_staff','fn_claim_staff_profile','fn_owner_register_hotel','fn_owner_save_permission_draft','fn_platform_staff_email_set')),'none'),
  not exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where nspname='public' and prokind='f' and has_function_privilege('authenticated',p.oid,'execute') and proname !~ '^(t_|_)' and pg_get_functiondef(p.oid) ~* '(insert into|update|delete from)\s+(public\.)?(staff_profiles|staff_page_access|branch_memberships|staff_permission_drafts)' and proname not in ('fn_admin_force_logout','fn_admin_invite_staff','fn_admin_set_staff_active','fn_admin_update_staff','fn_claim_staff_profile','fn_owner_register_hotel','fn_owner_save_permission_draft','fn_platform_staff_email_set'));
+-- RF19 exact case: an unlinked invited owner row whose email matches the caller, operator header naming that hotel
+do $$ declare j jsonb; begin
+ begin j:=fn_claim_staff_profile('Takeover');
+  insert into rf_res values('RF19a operator account cannot claim the unlinked owner row (PLATFORM_ACCOUNT)',coalesce((j->>'ok')::boolean,false)=false and j->>'error'='PLATFORM_ACCOUNT');
+ exception when others then insert into rf_res values('RF19a operator account cannot claim the unlinked owner row (PLATFORM_ACCOUNT)',false);end;
+end $$;
+reset role;
+insert into rf_res select 'RF19a unlinked owner row still unlinked',(select auth_user_id is null from staff_profiles where id='17500000-0000-0000-0000-000000000077');
+delete from platform_operators where auth_user_id='17500000-0000-0000-0000-000000000001';
+select set_config('request.jwt.claim.sub','17500000-0000-0000-0000-000000000001',true),set_config('request.headers','{"x-operator-hotel":"17500000-0000-0000-0000-000000000005"}',true);
+set local role authenticated;
+do $$ declare j jsonb; begin
+ begin j:=fn_claim_staff_profile('Takeover');
+  insert into rf_res values('RF19b even with operator status removed, the owner role is never claimable (NO_INVITATION)',coalesce((j->>'ok')::boolean,false)=false and j->>'error'='NO_INVITATION');
+ exception when others then insert into rf_res values('RF19b even with operator status removed, the owner role is never claimable (NO_INVITATION)',false);end;
+end $$;
+reset role;
+insert into rf_res select 'RF19b unlinked owner row still unlinked',(select auth_user_id is null from staff_profiles where id='17500000-0000-0000-0000-000000000077');
 reset role;
 insert into rf_res select 'RF15 staff_profiles, memberships, page access and drafts unchanged after all operator direct writes', (select sp from rf_h)=(select md5(string_agg(t::text,'|' order by id)) from staff_profiles t) and (select bm from rf_h)=(select md5(string_agg(t::text,'|' order by staff_id,branch_id)) from branch_memberships t) and (select pa from rf_h) is not distinct from (select md5(string_agg(t::text,'|' order by staff_id)) from staff_page_access t) and (select pd from rf_h) is not distinct from (select md5(string_agg(t::text,'|' order by staff_id)) from staff_permission_drafts t);
 select case when ok then 'PASS' else 'FAIL' end as result,name from rf_res;
-do $$ begin if exists(select 1 from rf_res where ok is not true) or (select count(*) from rf_res)<>47 then raise exception 'RT FENCE FAILED';end if;end $$;
+do $$ begin if exists(select 1 from rf_res where ok is not true) or (select count(*) from rf_res)<>51 then raise exception 'RT FENCE FAILED';end if;end $$;
 rollback;
