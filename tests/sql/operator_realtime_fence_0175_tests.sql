@@ -134,11 +134,20 @@ do $$ declare q text; begin
   exception when others then insert into rf_res values('RF16 email route refused without forced repair: '||q,true);end;
  end loop;
 end $$;
+-- RF18 self-service routes called in operator context must neither claim nor create an owner
+do $$ declare j jsonb; begin
+ begin j:=fn_claim_staff_profile('Takeover');
+  insert into rf_res values('RF18 operator claim_staff_profile does not claim anything',coalesce((j->>'ok')::boolean,false)=false and coalesce((j->>'claimed')::boolean,false)=false);
+ exception when others then insert into rf_res values('RF18 operator claim_staff_profile does not claim anything',true);end;
+ begin perform fn_owner_register_hotel('{"name_ar":"فندق اختبار","branch_name":"رئيسي","full_name":"Takeover Owner"}'::jsonb);
+  insert into rf_res values('RF18 operator owner_register_hotel refused',false);
+ exception when others then insert into rf_res values('RF18 operator owner_register_hotel refused',true);end;
+end $$;
 -- RF17 catalog completeness: every authenticated-executable public function that writes owner-adjacent tables is in the reviewed list
 insert into rf_res select 'RF17 owner-adjacent writer functions equal the reviewed list: '||coalesce((select string_agg(proname,',' order by proname) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where nspname='public' and prokind='f' and has_function_privilege('authenticated',p.oid,'execute') and proname !~ '^(t_|_)' and pg_get_functiondef(p.oid) ~* '(insert into|update|delete from)\s+(public\.)?(staff_profiles|staff_page_access|branch_memberships|staff_permission_drafts)' and proname not in ('fn_admin_force_logout','fn_admin_invite_staff','fn_admin_set_staff_active','fn_admin_update_staff','fn_claim_staff_profile','fn_owner_register_hotel','fn_owner_save_permission_draft','fn_platform_staff_email_set')),'none'),
  not exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where nspname='public' and prokind='f' and has_function_privilege('authenticated',p.oid,'execute') and proname !~ '^(t_|_)' and pg_get_functiondef(p.oid) ~* '(insert into|update|delete from)\s+(public\.)?(staff_profiles|staff_page_access|branch_memberships|staff_permission_drafts)' and proname not in ('fn_admin_force_logout','fn_admin_invite_staff','fn_admin_set_staff_active','fn_admin_update_staff','fn_claim_staff_profile','fn_owner_register_hotel','fn_owner_save_permission_draft','fn_platform_staff_email_set'));
 reset role;
 insert into rf_res select 'RF15 staff_profiles, memberships, page access and drafts unchanged after all operator direct writes', (select sp from rf_h)=(select md5(string_agg(t::text,'|' order by id)) from staff_profiles t) and (select bm from rf_h)=(select md5(string_agg(t::text,'|' order by staff_id,branch_id)) from branch_memberships t) and (select pa from rf_h) is not distinct from (select md5(string_agg(t::text,'|' order by staff_id)) from staff_page_access t) and (select pd from rf_h) is not distinct from (select md5(string_agg(t::text,'|' order by staff_id)) from staff_permission_drafts t);
 select case when ok then 'PASS' else 'FAIL' end as result,name from rf_res;
-do $$ begin if exists(select 1 from rf_res where ok is not true) or (select count(*) from rf_res)<>45 then raise exception 'RT FENCE FAILED';end if;end $$;
+do $$ begin if exists(select 1 from rf_res where ok is not true) or (select count(*) from rf_res)<>47 then raise exception 'RT FENCE FAILED';end if;end $$;
 rollback;
