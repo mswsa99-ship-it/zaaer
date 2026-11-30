@@ -103,5 +103,12 @@ WAITED=no; [ -n "$SL" ] && [ -n "$EN" ] && [ -n "$ST2" ] && [[ "$ST2" < "$SL" ]]
 echo "-- R3.3 B started before A's commit window ended and finished after it: $WAITED (B start $ST2, A end-of-hold $SL, B end $EN)"
 if [ "$W" = 1 ] && [ "$CN" = 1 ] && [ "$RP" = 0 ] && [ "$ST" = issued ] && [ "$ER" = "1 INVOICE_ALREADY_CORRECTED;" ] && [ "$WAITED" = yes ]; then R=ok; else R=bad; fi
 verdict $R "RC-R3.3 cancel committed first (held open): the cancel wins, one credit note, no replacement, the correction refused with exactly INVOICE_ALREADY_CORRECTED, and the correction request waited for the cancel to commit" "w=$W st=$ST cn=$CN rp=$RP err=$ER"
+# Two simultaneous cancellations: one linked credit note, no replacement, one exact loser.
+I7=$(mk 660 77 'ضيف سابع'); isuuid "$I7" || exit 1
+start_at; cancel "$I7" $T/rc-i.$$ & PA=$!; cancel "$I7" $T/rc-j.$$ & PB=$!; wait $PA $PB
+CN=$(psql -d "$DB" -tA -c "select count(*) from invoices where credit_note_of='$I7'"); RP=$(psql -d "$DB" -tA -c "select count(*) from invoices where replaces_invoice_id='$I7'")
+W=$(winners $T/rc-i.$$ $T/rc-j.$$); ER=$(errs $T/rc-i.$$ $T/rc-j.$$)
+if [ "$W" = 1 ] && [ "$CN" = 1 ] && [ "$RP" = 0 ] && [ "$ER" = "1 INVOICE_ALREADY_CORRECTED;" ]; then R=ok;else R=bad;fi
+verdict $R "RC-R4 concurrent cancellations: one credit note, zero replacements, exact loser" "w=$W cn=$CN rp=$RP err=$ER"
 rm -f $T/rc-?.$$
 exit $FAIL

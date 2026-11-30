@@ -72,14 +72,14 @@ export default function ReceptionChat({ embedded = false }: { embedded?: boolean
   // The guest website does not expose this component; unprivileged/token-less callers remain subject to existing message RLS.
   useEffect(() => {
     if (!conversationId || !status.handedOff) return;
-    let alive=true; const seen=new Set<string>();
+    let alive=true;
     const poll=async()=>{
+      if(document.hidden)return;
       const {data,error}=await supabase.from("conversation_messages").select("id,sender,content,created_at")
-        .eq("conversation_id",conversationId).eq("sender","supervisor").order("created_at",{ascending:true}).limit(100);
+        .eq("conversation_id",conversationId).eq("sender","supervisor").order("created_at",{ascending:false}).limit(100);
       if(!alive||error||!data)return;
-      const fresh=(data as {id:string;content:string}[]).filter(row=>!seen.has(row.id));
-      fresh.forEach(row=>seen.add(row.id));
-      if(fresh.length)setMessages(m=>[...m,...fresh.map(row=>({id:row.id,sender:"assistant" as const,content:"موظف الاستقبال: "+row.content}))]);
+      const rows=(data as {id:string;content:string}[]).slice().reverse();
+      setMessages(m=>{const seen=new Set(m.map(row=>row.id));return [...m,...rows.filter(row=>!seen.has(row.id)).map(row=>({id:row.id,sender:"assistant" as const,content:"موظف الاستقبال: "+row.content}))];});
     };
     void poll(); const timer=setInterval(()=>void poll(),20000);
     return()=>{alive=false;clearInterval(timer);};

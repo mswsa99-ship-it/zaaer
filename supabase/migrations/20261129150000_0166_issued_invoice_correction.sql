@@ -1,9 +1,13 @@
 -- 0166: correcting an issued invoice (new implementation, written 30 Nov 2026 from the real develop 49cb24c interfaces).
 --
+-- Requirement (the user's own words, 29 Nov 2026): 19:04:13 (voice) under the
+-- Zakat rules an invoice is never edited, any change is a cancellation of the invoice with a replacement invoice recorded;
+-- 19:17:16 «نعم اشعار دائن وفاتورة بديله» (a credit note linked to the original, and a replacement invoice with a new number).
+--
 -- What this migration does
 --   * An issued invoice is never edited in place: fn_staff_edit_invoice refuses it (ISSUED_USE_CORRECTION) and points to the
---     correction. Cancellation creates one linked credit note and no replacement, leaving the original immutable.
---     An invoice already credited is refused (INVOICE_ALREADY_CORRECTED).
+--     correction. Plain cancellation (fn_cancel_invoice) is NOT changed by this migration (open policy, see below), except that
+--     an invoice that already has a credit note is not cancelled as well (INVOICE_ALREADY_CORRECTED).
 --   * fn_staff_correct_invoice: one atomic call. It issues a credit note for the full amounts of the issued original, linked
 --     to it, and a replacement invoice with a new number (replaces_invoice_id) carrying the corrected bill-to / period / lines.
 --     The original row is not touched. A mandatory reason, a review item and audit entries. The replacement is a copy of the original
@@ -15,8 +19,9 @@
 --     invoices: status issued, doc_kind invoice, no credit note. Before this a credit note (an issued row with positive
 --     amounts) was counted as invoiced.
 --   * A trigger makes the rows of invoices immutable once written (only e_invoice_ref may be set once, from null).
--- Cancellation issues one linked credit note with no replacement; correction issues a linked credit note plus replacement.
--- No Fatoora integration or full ZATCA compliance is claimed.
+-- Not decided here (kept as in develop 49cb24c): plain cancellation of an issued invoice that was not corrected (the user's originals
+-- settle edit = credit note + replacement, not a cancellation with no replacement), the e-invoicing reporting itself
+-- (no Fatoora integration), standard/simplified split, buyer VAT/address. This is not a claim of full ZATCA compliance.
 do $pre$ begin
   if to_regprocedure('public.fn_staff_edit_invoice(jsonb)') is null or to_regprocedure('public.fn_cancel_invoice__impl(uuid,text)') is null
      or to_regprocedure('public.fn_require_cap(text)') is null then
@@ -43,35 +48,32 @@ drop trigger if exists zz_hotel_pointers on public.invoices;
 create trigger zz_hotel_pointers after insert or update of branch_id, reservation_id, updated_by, credit_note_of, replaces_invoice_id, organization_id on public.invoices
   for each row execute function fn_hotel_pointers('branch_id', 'branches', 'reservation_id', 'reservations', 'updated_by', 'staff_profiles', 'credit_note_of', 'invoices', 'replaces_invoice_id', 'invoices');
 
--- Cancellation by one linked credit note, no replacement.
+-- public.fn_cancel_invoice__impl(uuid,text): develop 49cb24c body plus one guard
 CREATE OR REPLACE FUNCTION public.fn_cancel_invoice__impl(p_invoice uuid, p_reason text)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
-declare inv invoices%rowtype; r reservations%rowtype; cn invoices%rowtype;
+declare inv invoices%rowtype; r reservations%rowtype;
 begin
-  perform fn_require_role('owner','manager');
-  if coalesce(trim(p_reason),'')='' then raise exception 'VALIDATION: reason'; end if;
-  select * into inv from invoices where id=p_invoice;
+  perform fn_require_role('owner', 'manager');
+  if coalesce(trim(p_reason), '') = '' then raise exception 'VALIDATION: reason'; end if;
+  select * into inv from invoices where id = p_invoice;
   if not found then raise exception 'NOT_FOUND'; end if;
-  select * into r from reservations where id=inv.reservation_id for update;
+  select * into r from reservations where id = inv.reservation_id for update;
   perform fn_require_branch(inv.branch_id);
-  select * into inv from invoices where id=p_invoice for update;
-  if inv.status<>'issued' or inv.doc_kind<>'invoice' then raise exception 'INVOICE_STATUS_INVALID'; end if;
-  if exists(select 1 from invoices where credit_note_of=inv.id) then raise exception 'INVOICE_ALREADY_CORRECTED'; end if;
-  insert into invoices(organization_id,branch_id,reservation_id,number,period_from,period_to,scope,origin,bill_to,snapshot,
-    subtotal_halalas,tax_halalas,total_halalas,issued_by,updated_by,doc_kind,credit_note_of,e_invoice_ref)
-  values(inv.organization_id,inv.branch_id,inv.reservation_id,fn_next_document_number(inv.organization_id,'invoice','INV'),
-    inv.period_from,inv.period_to,inv.scope,'credit_note',inv.bill_to,inv.snapshot,
-    inv.subtotal_halalas,inv.tax_halalas,inv.total_halalas,fn_staff_id(),fn_staff_id(),'credit_note',inv.id,null) returning * into cn;
+  select * into inv from invoices where id = inv.id for update;
+  if inv.status <> 'issued' then raise exception 'INVOICE_STATUS_INVALID'; end if;
+  if inv.doc_kind <> 'invoice' then raise exception 'INVOICE_STATUS_INVALID'; end if;
+  if exists (select 1 from invoices x where x.credit_note_of = inv.id) then raise exception 'INVOICE_ALREADY_CORRECTED'; end if;
+  if inv.e_invoice_ref is not null then raise exception 'E_INVOICED_USE_CREDIT_NOTE'; end if;
+  update invoices set status = 'cancelled', cancelled_at = now(), cancelled_by = fn_staff_id(), cancel_reason = p_reason where id = inv.id;
   perform fn_sync_invoice_markers(r.id);
-  perform fn_add_review_item(inv.branch_id,'invoice_cancelled','invoice',inv.id,r.id,'إلغاء الفاتورة '||inv.number,p_reason,
-    jsonb_build_object('number',inv.number,'credit_note_number',cn.number,'total_halalas',inv.total_halalas));
-  perform fn_audit_change(inv.branch_id,'invoice.credit_note','invoice',cn.id,jsonb_build_object('number',inv.number),jsonb_build_object('credit_note_number',cn.number,'total_halalas',cn.total_halalas),p_reason);
-  perform fn_audit_change(inv.branch_id,'invoice.cancelled','invoice',inv.id,null,jsonb_build_object('credit_note_id',cn.id,'replacement',false),p_reason);
-  return jsonb_build_object('ok',true,'credit_note_id',cn.id,'credit_note_number',cn.number,'replacement',false);
+  perform fn_add_review_item(inv.branch_id, 'invoice_cancelled', 'invoice', inv.id, r.id, 'إلغاء الفاتورة ' || inv.number, p_reason,
+    jsonb_build_object('number', inv.number, 'total_halalas', inv.total_halalas));
+  perform fn_audit_change(inv.branch_id, 'invoice.cancelled', 'invoice', inv.id, jsonb_build_object('status', 'issued'), jsonb_build_object('status', 'cancelled'), p_reason);
+  return jsonb_build_object('ok', true);
 end $function$;
 
 -- public.fn_invoice_shares(uuid,date,date,uuid)
@@ -355,12 +357,21 @@ $function$;
 
 
 -- ---------------------------------------------------------------- immutability
--- Issued documents remain immutable, including cancellation. Only the electronic reference may be set once from null.
+-- An invoice row, once written, does not change. Two writes are allowed: the e-invoicing reference set once from null, and
+-- the existing plain cancellation (an issued invoice that has no credit note becomes cancelled: only status, cancelled_at,
+-- cancelled_by and cancel_reason change). Once cancelled or credited a row is frozen.
 create or replace function fn_trg_invoice_immutable() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
   if (to_jsonb(new) - 'e_invoice_ref') is not distinct from (to_jsonb(old) - 'e_invoice_ref')
      and (old.e_invoice_ref is null or new.e_invoice_ref is not distinct from old.e_invoice_ref) then
+    return new;
+  end if;
+  -- the plain cancellation, as before: issued invoice, status to cancelled, nothing else but its cancellation columns
+  if old.status = 'issued' and old.doc_kind = 'invoice' and new.status = 'cancelled' and new.cancelled_at is not null and new.cancelled_by is not null
+     and coalesce(trim(new.cancel_reason), '') <> ''
+     and (to_jsonb(new) - 'status' - 'cancelled_at' - 'cancelled_by' - 'cancel_reason') is not distinct from (to_jsonb(old) - 'status' - 'cancelled_at' - 'cancelled_by' - 'cancel_reason')
+     and not exists (select 1 from invoices c where c.credit_note_of = old.id) then
     return new;
   end if;
   raise exception 'ISSUED_DOCUMENT_IMMUTABLE: an invoice or credit note is never changed after it is written';
@@ -387,6 +398,9 @@ end $$;
 revoke all on function fn_staff_edit_invoice(jsonb) from public, anon;
 grant execute on function fn_staff_edit_invoice(jsonb) to authenticated;
 
+-- (fn_cancel_invoice__impl: the plain cancellation of an invoice that was NOT corrected is left exactly as in develop 49cb24c; that policy is
+-- not decided here. It only gains one guard, above in this file: an invoice that already has a credit note is not cancelled as well.)
+
 -- ---------------------------------------------------------------- the correction
 create or replace function fn_staff_correct_invoice(p jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
@@ -396,6 +410,7 @@ declare inv invoices%rowtype; r reservations%rowtype; cn invoices%rowtype; rep i
         recompute boolean := coalesce((p->>'recompute')::boolean, false) or nullif(p->>'from', '') is not null or nullif(p->>'to', '') is not null;
 begin
   -- the correction contains a credit note, so it needs the authority of the credit note (owner or manager, the payments page right)
+  -- AND the old edit capability: never wider than either of the two routes it replaces
   -- Authority (LOCAL CANDIDATE, pending the policy decision): the correction contains a cancellation of an issued voucher.
   -- Individual mode (fn_user_access_mode(), an ENABLED page-access row; a disabled row is legacy): the delegated page action decides, /staff/payments delete, no stored-role test.
   -- Legacy mode (no row): the role template owner/manager (the credit-note and cancel route role), the page gate falls back to true.
@@ -458,7 +473,7 @@ begin
                        subtotal_halalas, tax_halalas, total_halalas, issued_by, updated_by, doc_kind, credit_note_of, e_invoice_ref)
   values (inv.organization_id, inv.branch_id, inv.reservation_id, fn_next_document_number(inv.organization_id, 'invoice', 'INV'),
           inv.period_from, inv.period_to, inv.scope, 'credit_note', inv.bill_to, inv.snapshot,
-          inv.subtotal_halalas, inv.tax_halalas, inv.total_halalas, fn_staff_id(), fn_staff_id(), 'credit_note', inv.id, null)
+          inv.subtotal_halalas, inv.tax_halalas, inv.total_halalas, fn_staff_id(), fn_staff_id(), 'credit_note', inv.id, inv.e_invoice_ref)
   returning * into cn;
   -- 2. the replacement: a new number, linked to the original
   insert into invoices(organization_id, branch_id, reservation_id, number, period_from, period_to, scope, origin, bill_to, snapshot,

@@ -175,6 +175,10 @@ do $$ declare m text; begin
   insert into kv values ('cancel_plain', m);
 end $$;
 insert into res select 'T17b cancellation creates only linked credit note, original immutable, no replacement', (select v from kv where k='cancel_plain')='ok/frozen' and (select status from invoices where id=pg_temp.t_id('inv4'))='issued' and (select count(*) from invoices where credit_note_of=pg_temp.t_id('inv4'))=1 and not exists(select 1 from invoices where replaces_invoice_id=pg_temp.t_id('inv4')), (select v from kv where k='cancel_plain');
+do $$ declare m text; begin
+ begin perform fn_cancel_invoice(pg_temp.t_id('inv4'),'repeat');m:='allowed';exception when others then m:=sqlerrm;end;
+ insert into res values('T17c repeat cancel refuses with one credit note',m='INVOICE_ALREADY_CORRECTED' and (select count(*) from invoices where credit_note_of=pg_temp.t_id('inv4'))=1,m);
+end $$;
 -- T18 e_invoice_ref may be set once from null and never changed
 do $$ declare a text; b text; begin
   update invoices set e_invoice_ref = 'REF-1' where id = pg_temp.t_id('inv3');
