@@ -124,10 +124,14 @@ test("L05 the WhatsApp webhook is deployed and closed to strangers; the public Q
   expect(verify.status(), "wrong verify token").toBe(403);
   const stranger = await request.post(hook, { data: { entry: [{ changes: [{ value: { metadata: { phone_number_id: "999999999999999" }, messages: [] } }] }] } });
   expect(stranger.status(), "unmanaged number: ignored, not processed").toBe(200);
-  const branches = await request.get(`${url}/rest/v1/branches?select=id&is_active=eq.true&limit=1`, { headers: { apikey: key, authorization: `Bearer ${key}` } });
+  // With more than one active hotel on the project, anonymous reads need the hotel's public slug (the original single-hotel
+  // fallback deliberately returns nothing then). The default is staging's original hotel; set STAGING_GUEST_SLUG to use another.
+  const slug = process.env.STAGING_GUEST_SLUG || "00000000-0000-0000-0000-000000000001";
+  const hotelHeaders = { apikey: key, authorization: `Bearer ${key}`, "x-hotel-slug": slug };
+  const branches = await request.get(`${url}/rest/v1/branches?select=id&is_active=eq.true&limit=1`, { headers: hotelHeaders });
   const id = (await branches.json())?.[0]?.id;
   expect(id).toBeTruthy();
-  const pub = await request.post(`${url}/rest/v1/rpc/fn_public_whatsapp`, { headers: { apikey: key, authorization: `Bearer ${key}`, "content-type": "application/json" }, data: { p_branch: id } });
+  const pub = await request.post(`${url}/rest/v1/rpc/fn_public_whatsapp`, { headers: { ...hotelHeaders, "content-type": "application/json" }, data: { p_branch: id } });
   expect(pub.status()).toBe(200);
   const text = JSON.stringify(await pub.json());
   expect(Object.keys(JSON.parse(text)).sort()).toEqual(["active", "branch_name", "branch_phone", "wa_phone"]);
