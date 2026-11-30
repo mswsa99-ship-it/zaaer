@@ -89,6 +89,7 @@ insert into backup_runs(organization_id,kind,reason,status,run_ref,verification)
  ('12000000-0000-0000-0000-00000000000a','restore_drill','drill','success','xe-backup-a','synthetic-local'),
  ('12000000-0000-0000-0000-00000000000b','restore_drill','drill','success','xe-backup-b','synthetic-local'),
  (null,'restore_drill','drill','success','xe-backup-global','synthetic-local');
+insert into platform_email_sync(staff_id,organization_id,initiated_by,old_email) values ('12000000-0000-0000-0000-0000000000aa','12000000-0000-0000-0000-00000000000a','a2000000-0000-0000-0000-00000000000a','old-personal@test.local');
 create temp table xe_dh_before as
  select 'finance_refund_approvals'::text t,to_jsonb(r) row_data from finance_refund_approvals r where organization_id='12000000-0000-0000-0000-00000000000a'
  union all select 'backup_runs',to_jsonb(r) from backup_runs r where organization_id='12000000-0000-0000-0000-00000000000a';
@@ -120,7 +121,7 @@ begin
     not exists (
       select 1 from information_schema.columns c
        where c.table_schema = 'public' and c.column_name = 'organization_id'
-         and c.table_name not in ('platform_events', 'platform_support_grants', 'hotel_exit_archives', 'hotel_exit_rows', 'hotel_exit_restore_jobs', 'platform_email_sync', 'platform_operator_realtime_entries', 'realtime_deletes')
+         and c.table_name not in ('platform_events', 'platform_support_grants', 'hotel_exit_archives', 'hotel_exit_rows', 'hotel_exit_restore_jobs', 'platform_operator_realtime_entries', 'realtime_deletes')
          and c.table_name not in (select table_name from fn_hotel_exit_tables()))
     and not exists (
       select 1 from fn_hotel_exit_tables() x
@@ -378,6 +379,7 @@ begin
     execute format('select count(*) from public.%I where organization_id = $1', t.table_name) into n using '12000000-0000-0000-0000-00000000000a'::uuid;
     if n > 0 then leftover := leftover || t.table_name || ':' || n || ' '; end if;
   end loop;
+  perform xe_record('X6.sync no personal email ledger remains after deletion',not exists(select 1 from platform_email_sync where organization_id='12000000-0000-0000-0000-00000000000a'));
   perform xe_record('X7.2 every tenancy table is empty of the hotel (the audit log is retained by design)', leftover = '', leftover);
   perform xe_record('X7.DH explicit new-table deletion',
     not exists(select from backup_runs where run_ref='xe-backup-a')
@@ -463,6 +465,7 @@ begin
     if n <> coalesce((m->'tables'->t.table_name->>'rows')::bigint, 0) then bad := bad || t.table_name || ':' || n || '≠' || (m->'tables'->t.table_name->>'rows') || ' '; end if;
   end loop;
   perform xe_record('X9.5 every table is back with its exported count', bad = '', bad);
+  perform xe_record('X9.sync personal-email ledger is restored only with archived staff',exists(select 1 from platform_email_sync where organization_id='12000000-0000-0000-0000-00000000000a' and old_email='old-personal@test.local'));
   perform xe_record('X9.6 the restored rows are the original rows (same ids, same content, files intact)',
     exists (select 1 from reservations where id = '12000000-0000-0000-0000-0000000000f1' and status = 'checked_out')
     and exists (select 1 from reservation_guests where reservation_id = '12000000-0000-0000-0000-0000000000f1' and full_name = 'نزيل أ')

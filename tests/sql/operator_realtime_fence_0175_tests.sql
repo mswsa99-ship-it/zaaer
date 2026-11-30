@@ -33,13 +33,22 @@ select set_config('request.jwt.claims','{"sub":"17500000-0000-0000-0000-00000000
 insert into rf_res select 'RF6 REST headers prevent realtime exception',not exists(select fn_rt_operator_orgs());
 reset role;
 select set_config('request.headers','',true);
+update platform_operator_realtime_entries set entered_at=now()-interval '11 hours';
+set local role authenticated;
+insert into rf_res select 'RF8a eleven hour entry remains visible',array(select fn_rt_operator_orgs())=array['17500000-0000-0000-0000-000000000002'::uuid];
+reset role;
 update platform_operator_realtime_entries set entered_at=now()-interval '13 hours';
 set local role authenticated;
 insert into rf_res select 'RF8 stale entry expires',not exists(select fn_rt_operator_orgs());
 select fn_operator_realtime_enter('17500000-0000-0000-0000-000000000002');
 reset role;
+insert into rf_res select 'RF9a entry open immediately before session termination',exists(select 1 from platform_operator_realtime_entries where operator_user_id='17500000-0000-0000-0000-000000000001' and left_at is null);
 select fn_end_sessions('17500000-0000-0000-0000-000000000001');
 insert into rf_res select 'RF9 ending sessions closes every realtime entry',not exists(select 1 from platform_operator_realtime_entries where operator_user_id='17500000-0000-0000-0000-000000000001' and left_at is null);
+set local role authenticated;
+select fn_operator_realtime_enter('17500000-0000-0000-0000-000000000002');
+insert into rf_res select 'RF11a first operator reopened before second operator enters',array(select fn_rt_operator_orgs())=array['17500000-0000-0000-0000-000000000002'::uuid];
+reset role;
 insert into platform_operators(auth_user_id,full_name) values('17500000-0000-0000-0000-000000000004','second operator');
 insert into organizations(id,name_ar) values('17500000-0000-0000-0000-000000000005','second hotel');
 select set_config('request.jwt.claim.sub','17500000-0000-0000-0000-000000000004',true),set_config('request.jwt.claims','{"sub":"17500000-0000-0000-0000-000000000004"}',true);
@@ -47,7 +56,7 @@ set local role authenticated;
 select fn_operator_realtime_enter('17500000-0000-0000-0000-000000000005');
 insert into rf_res select 'RF10 second operator sees only second hotel',array(select fn_rt_operator_orgs())=array['17500000-0000-0000-0000-000000000005'::uuid];
 select set_config('request.jwt.claim.sub','17500000-0000-0000-0000-000000000001',true),set_config('request.jwt.claims','{"sub":"17500000-0000-0000-0000-000000000001"}',true);
-insert into rf_res select 'RF11 second operator cannot revive first operator entries',not exists(select fn_rt_operator_orgs());
+insert into rf_res select 'RF11 second operator does not affect first open entry',array(select fn_rt_operator_orgs())=array['17500000-0000-0000-0000-000000000002'::uuid];
 -- A fixture ordinary owner, never a platform operator.
 reset role;
 insert into staff_profiles(id,auth_user_id,organization_id,full_name,email,role,is_active)
@@ -70,5 +79,5 @@ do $$ declare q text; begin
  end loop;
 end $$;
 select case when ok then 'PASS' else 'FAIL' end as result,name from rf_res;
-do $$ begin if exists(select 1 from rf_res where ok is not true) or (select count(*) from rf_res)<>18 then raise exception 'RT FENCE FAILED';end if;end $$;
+do $$ begin if exists(select 1 from rf_res where ok is not true) or (select count(*) from rf_res)<>21 then raise exception 'RT FENCE FAILED';end if;end $$;
 rollback;

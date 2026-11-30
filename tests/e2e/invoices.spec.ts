@@ -92,7 +92,6 @@ test.describe("invoices, voucher correction and the review list (phase 4)", () =
     await expect(page.getByRole("button", { name: "إنشاء فاتورة" })).toHaveCount(0);
   });
 
-  // 0166 (user 29 Nov 19:04 and 19:17): an issued invoice is never edited; a correction is a linked credit note plus a replacement.
   // Before: IU02 edited in place (version 2, versions kept) as the supervisor. After: the same intent through the correction, as the
   // manager (the legacy gate is owner/manager). Replacement coverage: original untouched and linked, reason required, refusal shown.
   test("IU02 an issued invoice is corrected with a reason: a credit note and a replacement are issued, the original stays, linked", async ({ page, loginAs, go }) => {

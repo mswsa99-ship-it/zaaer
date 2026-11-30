@@ -20,6 +20,7 @@ run_tests() {
 for f in supabase/migrations/*.sql; do
   echo "== applying $f"
   psql -d "$DB" -v ON_ERROR_STOP=1 -q -f "$f" 2>&1 | awk '!/NOTICE/'
+  if [[ "$(basename "$f")" == 20261130050000_0174* ]]; then bash tests/sql/realtime_publication_guard_0175.sh "$DB"; fi
 done
 echo "== running restored realtime capability suites"
 run_tests tests/sql/operator_realtime_fence_0175_tests.sql

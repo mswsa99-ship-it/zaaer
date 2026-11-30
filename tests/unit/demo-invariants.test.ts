@@ -1394,7 +1394,7 @@ describe("G10/G13/G14/G15/G22 — invoices, voucher correction and the review li
     expect(dt.invoices.map((x: any) => [x.origin, x.version, x.lines.length > 0])).toEqual([["checkout", 1, true], ["deposit_settled", 1, true]]);
   });
 
-  // 0166: the three specs below asserted the in-place edit of an ISSUED invoice (version 2, versions kept). The user ruled that out
+  // 0166: the three specs below asserted the in-place edit of an ISSUED invoice (version 2, versions kept). The reconstructed correction replaces that path
   // (29 Nov 2026 19:04:13 and 19:17:16): an issued invoice is corrected by a linked credit note and a replacement. Every old
   // assertion is kept in meaning and mapped: the changed bill-to / period / lines now live on the replacement, the "version before"
   // is the untouched original, the review item is invoice_corrected, the audit actions are invoice.credit_note + invoice.corrected.

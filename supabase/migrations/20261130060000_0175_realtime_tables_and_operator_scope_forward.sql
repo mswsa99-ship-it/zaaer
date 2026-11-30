@@ -1,3 +1,7 @@
+-- Refuse before any DDL even when a caller fails to use --single-transaction.
+do $$ begin
+  if exists (select 1 from pg_publication_tables where pubname='supabase_realtime' and (schemaname <> 'public' or tablename <> all(array['reservations','rooms','conversations','conversation_messages','human_handoff_tickets','maintenance_tickets','housekeeping_tasks','financial_vouchers','realtime_deletes','branches']))) then raise exception '0175: unexpected table in supabase_realtime, refusing publication-wide change'; end if;
+end $$;
 -- 0175 (FORWARD COMPATIBILITY, RECONSTRUCTED; not the lost 0168). Same realtime behaviour as the lost 0168 (sha256 7506b8eb...325b, kept as evidence only),
 -- rebuilt on the replacement 0167 identity (staff_profiles.is_system hidden owner row, platform_operators.is_active, fn_session_alive) instead of
 -- platform_operator_entries / is_platform_synthetic, which do not exist. It does not redefine any 0167 function and does not reuse timestamp 20261129160000.
@@ -188,7 +192,7 @@ begin
  end loop;
  -- Supabase hosts have the publication; a plain Postgres (the test database) does not and has nothing to publish to.
  if exists (select 1 from pg_publication where pubname='supabase_realtime') then
-  if exists (select 1 from pg_publication_tables where pubname='supabase_realtime' and (schemaname <> 'public' or tablename <> all(array['reservations','rooms','conversations','conversation_messages','human_handoff_tickets','maintenance_tickets','housekeeping_tasks','financial_vouchers','realtime_deletes','branches']))) then raise exception '0175: unexpected table in supabase_realtime, refusing publication-wide change'; end if;
+
   -- Realtime does not apply row policies to DELETE events: every subscriber would learn the id and time of a row deleted in ANY hotel.
   -- Only inserts and updates are published (tested on the isolated project: inserts and updates still arrive, deletes are not delivered).
   -- The assertion above bounds the publication-wide change; a delete is no longer pushed, the screens refresh on their next event or load.
