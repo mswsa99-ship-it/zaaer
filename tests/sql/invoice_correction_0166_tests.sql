@@ -60,8 +60,8 @@ do $$ declare r jsonb; inv jsonb; d date := pg_temp.today(); i int; begin
   insert into ids values ('cat',(r->>'id')::uuid);
   r := fn_admin_upsert_room(jsonb_build_object('branch_id','00000000-0000-0000-0000-000000000010','category_id',pg_temp.t_id('cat'),'room_number','CR-1'));
   insert into ids values ('u1',(r->>'id')::uuid);
-  for i in 1..15 loop
-    r := fn_staff_create_reservation(jsonb_build_object('branch_id','00000000-0000-0000-0000-000000000010','category_id',pg_temp.t_id('cat'),'room_id',pg_temp.t_id('u1'),'check_in',d+600+i*10,'check_out',d+603+i*10,'guest_name','ضيف تصحيح '||(array['اول','ثاني','ثالث','رابع','خامس','سادس','سابع','ثامن','تاسع','عاشر','حادي','ثاني عشر','ثالث عشر','رابع عشر','خامس عشر'])[i],'guest_phone','05000772'||lpad(i::text,2,'0'),'source_id','00000000-0000-0000-0000-000000000021'));
+  for i in 1..16 loop
+    r := fn_staff_create_reservation(jsonb_build_object('branch_id','00000000-0000-0000-0000-000000000010','category_id',pg_temp.t_id('cat'),'room_id',pg_temp.t_id('u1'),'check_in',d+600+i*10,'check_out',d+603+i*10,'guest_name','ضيف تصحيح '||(array['اول','ثاني','ثالث','رابع','خامس','سادس','سابع','ثامن','تاسع','عاشر','حادي','ثاني عشر','ثالث عشر','رابع عشر','خامس عشر','سادس عشر'])[i],'guest_phone','05000772'||lpad(i::text,2,'0'),'source_id','00000000-0000-0000-0000-000000000021'));
     insert into ids values ('r'||i,(r->>'id')::uuid);
     inv := fn_staff_issue_invoice(jsonb_build_object('reservation_id',(r->>'id')::uuid));
     insert into ids values ('inv'||i,(inv->>'id')::uuid);
@@ -316,6 +316,7 @@ create temp table whoc as select 'owner' w, pg_temp.whoc('a0000000-0000-0000-000
  union all select 'legacy_manager', pg_temp.whoc('f1660000-0000-4000-9000-000000000002','inv13')
  union all select 'ind_manager_delete', pg_temp.whoc('f1660000-0000-4000-9000-000000000007','inv14')
  union all select 'ind_supervisor_delete', pg_temp.whoc('f1660000-0000-4000-9000-00000000000a','inv15')
+ union all select 'ind_manager_cap_and_delete', pg_temp.whoc('f1660000-0000-4000-9000-000000000008','inv16')
  union all select 'ind_manager_add_only', pg_temp.whoc('f1660000-0000-4000-9000-000000000003')
  union all select 'legacy_supervisor', pg_temp.whoc('f1660000-0000-4000-9000-000000000004')
  union all select 'legacy_finance', pg_temp.whoc('f1660000-0000-4000-9000-000000000005')
@@ -328,13 +329,15 @@ create temp table whoc as select 'owner' w, pg_temp.whoc('a0000000-0000-0000-000
  union all select 'manager_other_branch', pg_temp.whoc('f1660000-0000-4000-9000-000000000009');
 grant all on whoc to public;
 reset role;
-insert into res select 'T26c cancel allowed for owner, legacy manager, and individual staff holding payments delete (manager and supervisor roles), same set as correction',
-  (select count(*) from whoc where w in ('owner','legacy_manager','ind_manager_delete','ind_supervisor_delete') and r='ok')=4
-  and (select count(*) from invoices where doc_kind='credit_note' and credit_note_of in (pg_temp.t_id('inv12'),pg_temp.t_id('inv13'),pg_temp.t_id('inv14'),pg_temp.t_id('inv15')))=4,
+insert into res select 'T26c cancel allowed for owner, legacy manager, and individual staff holding payments delete (manager, supervisor, manager with edit and invoice.edit grants), same set as correction',
+  (select count(*) from whoc where w in ('owner','legacy_manager','ind_manager_delete','ind_supervisor_delete','ind_manager_cap_and_delete') and r='ok')=5
+  and (select count(*) from invoices where doc_kind='credit_note' and credit_note_of in (pg_temp.t_id('inv12'),pg_temp.t_id('inv13'),pg_temp.t_id('inv14'),pg_temp.t_id('inv15'),pg_temp.t_id('inv16')))=5,
   (select string_agg(w||'='||r,'; ') from whoc where r<>'ok');
 insert into res select 'T26d cancel refused exactly where correction is refused (same result class per user)',
   (select count(*) from whoc c join who k using (w) where c.r<>'ok' and left(c.r,5)=left(k.r,5) and k.r<>'ok')=(select count(*) from who where r<>'ok' and w not in ('owner','legacy_manager','ind_manager_delete','ind_supervisor_delete','ind_manager_cap_and_delete')),
   (select string_agg(c.w||' cancel='||left(c.r,60)||' | correct='||left(k.r,60),'; ') from whoc c join who k using (w) where c.r<>'ok');
+insert into res select 'T26d2 the allowed set for cancel equals the allowed set for correction, user by user (all 15 users compared, none skipped)',
+  (select count(*) from whoc)=(select count(*) from who) and not exists (select 1 from whoc c full join who k using (w) where (c.r='ok') is distinct from (k.r='ok')) and (select count(*) from whoc where r='ok')=5, (select string_agg(w,',') from whoc where r='ok');
 insert into res select 'T26e individual add-only manager is refused for cancel by the page delete gate, legacy supervisor by the role gate',
   (select r from whoc where w='ind_manager_add_only') like '42501%page%delete%' and (select r from whoc where w='legacy_supervisor') like '42501%requires one of%', (select r from whoc where w in ('ind_manager_add_only','legacy_supervisor') limit 1);
 insert into res select 'T27 the refused attempts wrote nothing (inv6: one invoice, no credit note, no replacement)', pg_temp.docs(pg_temp.t_id('r6'))='1/0', pg_temp.docs(pg_temp.t_id('r6'));
