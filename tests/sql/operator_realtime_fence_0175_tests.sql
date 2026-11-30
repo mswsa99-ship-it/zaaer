@@ -48,10 +48,14 @@ select fn_operator_realtime_enter('17500000-0000-0000-0000-000000000005');
 insert into rf_res select 'RF10 second operator sees only second hotel',array(select fn_rt_operator_orgs())=array['17500000-0000-0000-0000-000000000005'::uuid];
 select set_config('request.jwt.claim.sub','17500000-0000-0000-0000-000000000001',true),set_config('request.jwt.claims','{"sub":"17500000-0000-0000-0000-000000000001"}',true);
 insert into rf_res select 'RF11 second operator cannot revive first operator entries',not exists(select fn_rt_operator_orgs());
--- A real ordinary owner in the seed hotel, never a platform operator.
+-- A fixture ordinary owner, never a platform operator.
 reset role;
-select set_config('request.jwt.claim.sub',(select auth_user_id::text from staff_profiles where organization_id='00000000-0000-0000-0000-000000000001' and role='owner' and not is_system limit 1),true),set_config('request.jwt.claims','{}',true);
+insert into staff_profiles(id,auth_user_id,organization_id,full_name,email,role,is_active)
+values('17500000-0000-0000-0000-000000000010','17500000-0000-0000-0000-000000000011','17500000-0000-0000-0000-000000000005','ordinary owner','rf-owner@test.local','owner',true);
+reset role;
+select set_config('request.jwt.claim.sub','17500000-0000-0000-0000-000000000011',true),set_config('request.jwt.claims','{}',true);
 set local role authenticated;
+insert into rf_res select 'RF13 ordinary owner fixture is authenticated hotel owner',auth.uid()='17500000-0000-0000-0000-000000000011'::uuid and fn_current_role()='owner';
 do $$ declare q text; begin
  foreach q in array array[
   'select fn_operator_realtime_enter(''17500000-0000-0000-0000-000000000002'')',
@@ -66,5 +70,5 @@ do $$ declare q text; begin
  end loop;
 end $$;
 select case when ok then 'PASS' else 'FAIL' end as result,name from rf_res;
-do $$ begin if exists(select 1 from rf_res where ok is not true) or (select count(*) from rf_res)<>17 then raise exception 'RT FENCE FAILED';end if;end $$;
+do $$ begin if exists(select 1 from rf_res where ok is not true) or (select count(*) from rf_res)<>18 then raise exception 'RT FENCE FAILED';end if;end $$;
 rollback;
