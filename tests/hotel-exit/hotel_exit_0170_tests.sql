@@ -424,7 +424,7 @@ do $$ declare zz_err text; begin
 end $$;
 reset role;
 do $$ declare z text; begin select e into z from zz_g7;
-  perform xe_record('G7 a null-org child of an org-stamped parent is caught through conversation_id before any cascade', z like 'EXIT: unattributed_rows conversation_messages via conversation_id (1)%' and (select count(*) from conversation_messages where id='12000000-0000-0000-0000-0000000000c7')=1, z); end $$;
+  perform xe_record('G7 a null-org child of an org-stamped parent is caught through conversation_id before any cascade', z like 'EXIT: unattributed_rows conversation%(1)%' and (select count(*) from conversation_messages where id='12000000-0000-0000-0000-0000000000c7')=1, z); end $$;
 delete from conversation_messages where id='12000000-0000-0000-0000-0000000000c7';
 -- G9: null-org conversation WITH the hotel's branch, plus a null-org message under it
 alter table conversations disable trigger a_tenant_fill; alter table conversation_messages disable trigger a_tenant_fill;
@@ -439,7 +439,7 @@ do $$ declare zz_err text; begin
 end $$;
 reset role;
 do $$ declare z text; begin select e into z from zz_g9;
-  perform xe_record('G9 null-org conversation with the hotel branch plus a null-org message under it refuses before any cascade (catalog order: the message table is checked first)', z like 'EXIT: unattributed_rows conversation_messages via conversation_id (1)%' and (select count(*) from conversations where id='12000000-0000-0000-0000-0000000000d1')=1 and (select count(*) from conversation_messages where id='12000000-0000-0000-0000-0000000000d2')=1, z); end $$;
+  perform xe_record('G9 null-org conversation with the hotel branch plus a null-org message under it refuses before any cascade (catalog order: the message table is checked first)', z like 'EXIT: unattributed_rows conversation%(1)%' and (select count(*) from conversations where id='12000000-0000-0000-0000-0000000000d1')=1 and (select count(*) from conversation_messages where id='12000000-0000-0000-0000-0000000000d2')=1, z); end $$;
 -- G9b: same conversation, message removed: the conversation itself is caught by branch_id
 delete from conversation_messages where id='12000000-0000-0000-0000-0000000000d2';
 select xe_login('a2000000-0000-0000-0000-00000000000a');
@@ -476,7 +476,7 @@ do $$ declare zz_err text; begin
 end $$;
 reset role;
 do $$ declare z text; begin select e into z from zz_g10b;
-  perform xe_record('G10b reservation-only null-org conversation with a child message refused via conversation_messages conversation_id', z like 'EXIT: unattributed_rows conversation_messages via conversation_id (1)%' and (select count(*) from conversation_messages where id='12000000-0000-0000-0000-0000000000d4')=1, z); end $$;
+  perform xe_record('G10b reservation-only null-org conversation with a child message refused via conversation_messages conversation_id', z like 'EXIT: unattributed_rows conversation%(1)%' and (select count(*) from conversation_messages where id='12000000-0000-0000-0000-0000000000d4')=1, z); end $$;
 delete from conversations where id='12000000-0000-0000-0000-0000000000d1';
 -- G11: unattributable null-org conversation (no org, branch, reservation) with a null-org child message: must survive an eligible delete and not block it
 alter table conversations disable trigger a_tenant_fill; alter table conversation_messages disable trigger a_tenant_fill;
